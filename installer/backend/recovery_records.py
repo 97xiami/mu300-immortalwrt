@@ -13,8 +13,8 @@ def path_relocator(original, target):
     parser = PureWindowsPath if PureWindowsPath(original).drive else PurePosixPath
     root = parser(original)
     roots = [root]
-    # macOS /var and /private/var (and imported directory aliases) can name
-    # the same existing record. Portable paths from another OS stay lexical.
+    # Imported directory aliases can name the same existing record.
+    # Portable paths from another OS stay lexical.
     native = (parser is PurePosixPath and os.name == 'posix' or parser is PureWindowsPath and os.name == 'nt')
     if native and Path(original).exists():
         resolved = parser(str(Path(original).resolve()))

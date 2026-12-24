@@ -1,6 +1,6 @@
 # SMS PDU codec for the MU300. Decodes SMS-DELIVER and builds SMS-SUBMIT.
 #
-# In awk because that is what the device has: no python, no lua, no perl, only an awk - busybox's on OpenWrt,
+# In awk because that is what the device has: no python, no lua, no perl, only an awk - busybox's on ImmortalWrt,
 # mawk on Ubuntu. printf "%c" with a value under 256 emits a raw byte in all of them, so UTF-8 is written out a
 # byte at a time. The bit operations are the b_* functions below rather than b_and()/b_or()/b_lshift()/b_rshift():
 # busybox awk and gawk have those built in, mawk does not, and on Ubuntu every USSD answer and every SMS

@@ -4,9 +4,9 @@ usage: mu300-serial.py [--user U --password P] 'command; command'   (stdlib only
 import argparse, glob, os, select, sys, termios, time, tty
 
 def open_port():
-    ports = sorted(glob.glob('/dev/cu.usbmodem*'))
+    ports = sorted(glob.glob('/dev/ttyACM*'))
     if not ports:
-        sys.exit('no /dev/cu.usbmodem* port (is the MU300 ACM function up?)')
+        sys.exit('no /dev/ttyACM* port (is the MU300 ACM function up?)')
     fd = os.open(ports[-1], os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK)
     attrs = termios.tcgetattr(fd)
     tty.setraw(fd)
@@ -32,8 +32,8 @@ def read_until(fd, needles, timeout):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('--user', default='ubuntu')
-    ap.add_argument('--password', default='ubuntu')
+    ap.add_argument('--user', default='root')
+    ap.add_argument('--password', default='root')
     ap.add_argument('--timeout', type=float, default=60)
     ap.add_argument('command')
     a = ap.parse_args()

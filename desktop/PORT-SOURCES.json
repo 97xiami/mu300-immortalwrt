@@ -1,10 +1,12 @@
 {
-  "source": "e5-linux installer, 2026-10-13 working tree",
+  "source": "MU300 desktop installer boot scripts",
   "files": {
-    "boot/install-part.sh": "0a486b69469561ef456a6459faf2e99f4d6233361a380bf3eeb39f612f6c279e",
-    "boot/part-prepare.sh": "d2df4e25b2a98032bbb5733a25f2931cfabba2115c33bea86649d7b213f7d0fe",
-    "boot/part-progress.sh": "a6d6a3651f79240119b07a0c3174d402b41c1031daa1617ebd2bcf6bff85955b",
-    "openwrt/overlay/usr/libexec/e5-gpt": "dda63db567e5916b8772cc5e8fb93e1f1255f229f1702a22118ded9c25d97880"
+    "boot/install-part.sh": "4e4e0aab0009bdc0ca9ad25cb613c25d70e42aaa868c5eee48b4dfed4c5ed181",
+    "boot/part-prepare.sh": "6f24501bf8adbb74050bfa05e555adcf024734693e64e1b1d93236d2300d72f9",
+    "boot/part-progress.sh": "0ded2ac1b99010ff639255b0d2c5725d36e1c5411a07fed7fb9808dd3d336159",
+    "boot/storage.sh": "fb0b38b37b20a8880f3b9d665702b629b47526f9a51a3e399dfedcf71f98a3c5",
+    "boot/ext4-geometry.sh": "6ee8b5b429cae620f9c382bae14d127168bb9205aa82406bbca2f23aac7babc6",
+    "boot/mu300-gpt": "b7607606aa2b8d52093c72f70831f603a2c3eed2d2a1dd04ea0dfb26ffa2be63"
   },
   "adaptation": "MU300 container layout, dynamic slots, separate desktop initramfs only"
 }

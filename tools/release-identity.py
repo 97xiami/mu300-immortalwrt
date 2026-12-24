@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""One private release identity for the image, installer and archive filename."""
+"""One private release identity for the image, installer and firmware directory name."""
 import argparse
 from datetime import datetime,timezone
 import hashlib
@@ -11,7 +11,7 @@ import subprocess
 import time
 
 
-def identify(repo,profile,kernel,openwrt='25.12.5',epoch=None,version=None):
+def identify(repo,profile,kernel,immortalwrt='25.12.2',epoch=None,version=None):
     repo=Path(repo).resolve()
     git_options=['git','-c','safe.directory='+str(repo),'-C',str(repo)]
     marker=repo/'.git'
@@ -39,14 +39,14 @@ def identify(repo,profile,kernel,openwrt='25.12.5',epoch=None,version=None):
     stamp=datetime.fromtimestamp(epoch,timezone.utc)
     source=fingerprint.hexdigest()
     private=version or f'r{stamp:%Y%m%d.%H%M%S}-g{commit[:8]}-s{source[:8]}'
-    for label,value in (('profile',profile),('kernel',kernel),('version',private),('OpenWrt',openwrt)):
+    for label,value in (('profile',profile),('kernel',kernel),('version',private),('ImmortalWrt',immortalwrt)):
         if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._+\-]{0,150}',value):
             raise ValueError('Invalid release '+label)
     kernel_label=re.match(r'\d+(?:\.\d+){1,2}',kernel)
     kernel_label=kernel_label[0] if kernel_label else kernel
     return {'format':1,'private_version':private,'image_version':profile+'-'+private,
-            'package_name':f'{profile}-openwrt-{openwrt}-{private}-k{kernel_label}',
-            'profile':profile,'openwrt':openwrt,'kernel_release':kernel,
+            'package_name':f'{profile}-immortalwrt-{immortalwrt}-{private}-k{kernel_label}',
+            'profile':profile,'immortalwrt':immortalwrt,'kernel_release':kernel,
             'source_commit':commit,'source_fingerprint':source,'source_dirty':dirty,
             'build_epoch':epoch,'build_time_utc':stamp.isoformat(timespec='seconds')}
 
@@ -55,11 +55,11 @@ def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--repo',type=Path,default=Path(__file__).resolve().parents[1])
     parser.add_argument('--profile',required=True);parser.add_argument('--kernel',required=True)
-    parser.add_argument('--openwrt',default='25.12.5');parser.add_argument('--epoch',type=int)
+    parser.add_argument('--immortalwrt',default='25.12.2');parser.add_argument('--epoch',type=int)
     parser.add_argument('--version');parser.add_argument('--output',type=Path)
     parser.add_argument('--field',choices=('private_version','image_version','package_name'))
     args=parser.parse_args()
-    info=identify(args.repo,args.profile,args.kernel,args.openwrt,args.epoch,args.version)
+    info=identify(args.repo,args.profile,args.kernel,args.immortalwrt,args.epoch,args.version)
     if args.output:
         args.output.parent.mkdir(parents=True,exist_ok=True)
         args.output.write_text(json.dumps(info,indent=2)+'\n',encoding='utf-8',newline='\n')

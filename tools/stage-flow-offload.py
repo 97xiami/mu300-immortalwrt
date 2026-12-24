@@ -5,7 +5,7 @@ import os
 from pathlib import Path
 import stat
 
-# OpenWrt firewall4 25.12: migrate only this owned function, never overwrite fw4.
+# ImmortalWrt firewall4 25.12: migrate only this owned function, never overwrite fw4.
 STOCK = '''	resolve_offload_devices: function() {
 		if (!this.default_option("flow_offloading"))
 			return [];

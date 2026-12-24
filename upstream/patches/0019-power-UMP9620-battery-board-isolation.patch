@@ -8,9 +8,9 @@ unrelated generic BQ and SC27xx platforms keep their existing behavior.
 
 --- a/drivers/power/supply/bq256xx_charger.c
 +++ b/drivers/power/supply/bq256xx_charger.c
-@@ -9,6 +9,7 @@
- #include <linux/kernel.h>
+@@ -10,6 +10,7 @@
  #include <linux/module.h>
+ #include <linux/gpio/consumer.h>
  #include <linux/power_supply.h>
 +#include <linux/power/ump9620-battery.h>
  #include <linux/regmap.h>

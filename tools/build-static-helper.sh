@@ -1,5 +1,5 @@
 #!/bin/sh
-# Shared release-mode ARM64 helper build. Invoke through tools/build-release.py.
+# Shared ARM64 static helper build; used by the tools/*/build.sh helpers and the firmware inputs.
 set -eu
 SOURCE=${1:?source C file required}
 OUTPUT=${2:?output binary required}

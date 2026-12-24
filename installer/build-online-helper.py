@@ -1,7 +1,7 @@
 """Build the single static ARM64 Android online-F2FS helper in the Linux workspace.
 
-Run through tools/build-release.py run; no kernel/rootfs rebuild or downloads.
-Native Windows/macOS packaging consumes the checked, source-bound executable.
+No kernel/rootfs rebuild or downloads. Native Windows/Linux packaging consumes
+the checked, source-bound executable.
 """
 import hashlib
 import json

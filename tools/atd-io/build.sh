@@ -1,5 +1,5 @@
 #!/bin/sh
-# Run through tools/build-release.py run; OUT is the registered inputs/tools/atd-io.
+# Build the static ARM64 bridge; OUT is the registered inputs/tools/atd-io.
 set -eu
 TOP=$(cd "$(dirname "$0")/../.." && pwd)
 OUT=${1:?usage: build.sh REGISTERED_INPUTS/tools/atd-io}

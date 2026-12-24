@@ -60,7 +60,7 @@ def record(name, data, mode, ino):
 
 def overlay(files):
     import lz4.block
-    directories = {'openwrt-uninstall'}
+    directories = {'immortalwrt-uninstall'}
     for name in files:
         parts = name.split('/')
         directories.update('/'.join(parts[:i]) for i in range(1,len(parts)))
@@ -68,7 +68,7 @@ def overlay(files):
     for name in sorted(directories,key=lambda name:(name.count('/'),name)):
         data += record(name,b'',stat.S_IFDIR|0o700,index); index += 1
     for name, content in files.items():
-        executable = name == 'init' or name.startswith('openwrt-uninstall/tools/')
+        executable = name == 'init' or name.startswith('immortalwrt-uninstall/tools/')
         data += record(name, content, stat.S_IFREG|(0o755 if executable else 0o600), index); index += 1
     data += record('TRAILER!!!', b'', 0, index)
     result = bytearray(MAGIC)
@@ -78,14 +78,14 @@ def overlay(files):
     return bytes(result)
 
 
-def build(base, family, files, *, android_slot=None):
-    if (family not in ('e5','mu300') or len(base) != 64 << 20 or base[:8] != b'ANDROID!' or
+def build(base, family, files):
+    if (family != 'mu300' or len(base) != 64 << 20 or base[:8] != b'ANDROID!' or
             struct.unpack_from('<I', base, 40)[0] != 4 or base[-64:-60] != b'AVBf'):
         raise ValueError('A verified 64 MiB boot v4 image is required for uninstall')
     kernel, size = struct.unpack_from('<II', base, 8)
     start = 4096+((kernel+4095)&~4095)
     original_size, avb, avb_size = struct.unpack_from('>QQQ', base, len(base)-52)
-    limit = (56 if family == 'e5' else 48) << 20
+    limit = 48 << 20
     if not kernel or not size or start+size > avb or avb+avb_size > limit or original_size != avb:
         raise ValueError('Invalid boot payload bounds')
     init = None
@@ -99,35 +99,22 @@ def build(base, family, files, *, android_slot=None):
         raise ValueError('Cannot find the packaged init script')
     # Use the existing model's drivers and setup. Never reach root mounting,
     # pending installation or pending update code in this one-shot image.
-    native = '# U30PRO-MU300 storage bootstrap' in init
-    anchor = ("\nlog 'stage=storage-ready'\n" if native else
-              '\ntf_update_probe\n' if family == 'e5' else '\nROOT_OFFSET=')
+    anchor = '\nROOT_OFFSET='
     if init.count(anchor) != 1:
         raise ValueError('Unsupported offline uninstall hook / 此安装包不支持离线卸载，请使用新版安装包')
-    if native:
-        if android_slot not in ('a','b'):
-            raise ValueError('Native uninstall requires the verified Android slot')
-        # The canonical payload has no device-bound root mode. Maintenance
-        # waits for userdata and misc, including a retry after mu300root has
-        # already been removed; it must never wait for or mount that root.
-        files = dict(files, **{'etc/mu300-android-slot':(android_slot+'\n').encode(),
-                              'etc/mu300-desktop-root-mode':b'prepare\n'})
-    else:
-        begin = init.find('persist() {')
-        end = init.find('\n}\n', begin)
-        if begin < 0 or end < 0:
-            raise ValueError('Cannot disable boot log writes during uninstall')
-        init = init[:begin]+'persist() { :; }'+init[end+2:]
-    hook = '\ntouch /run/stay\n'
-    if family == 'mu300':
-        hook += 'setup_usb_gadget\n'
-    hook += 'exec /bin/busybox sh /openwrt-uninstall/worker.sh\n'
+    begin = init.find('persist() {')
+    end = init.find('\n}\n', begin)
+    if begin < 0 or end < 0:
+        raise ValueError('Cannot disable boot log writes during uninstall')
+    init = init[:begin]+'persist() { :; }'+init[end+2:]
+    hook = '\ntouch /run/stay\nsetup_usb_gadget\n'
+    hook += 'exec /bin/busybox sh /immortalwrt-uninstall/worker.sh\n'
     init = init[:init.index(anchor)]+hook
     files = {'init': init.encode(), **files,
-             'openwrt-uninstall/worker.sh': WORKER.encode()}
+             'immortalwrt-uninstall/worker.sh': WORKER.encode()}
     ram = base[start:start+size]+overlay(files)
     header = bytearray(base[:4096]); struct.pack_into('<I', header, 12, len(ram))
-    command = base[44:1580].split(b'\0',1)[0]+b' openwrt.uninstall=1'
+    command = base[44:1580].split(b'\0',1)[0]+b' immortalwrt.uninstall=1'
     if len(command) >= 1536:
         raise ValueError('Boot command line has no room for the uninstall guard')
     header[44:1580] = command.ljust(1536,b'\0')

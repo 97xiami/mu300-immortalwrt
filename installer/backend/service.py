@@ -18,17 +18,22 @@ import zipfile
 from .adapter import Adapter, installation_committed
 from .package import inspect_package
 from . import storage as storage_io
-from .state import Cancelled, Context, DeviceLock, Pending, RecoveryRequired, NVConfirmationRequired, Store, compatible
+from .state import Cancelled, Context, DeviceLock, Pending, RecoveryRequired, Store, compatible
 from .transport import Adb, wireless_serial
 from .uninstall import Uninstaller, prepare as prepare_uninstall, persist as persist_uninstall, pending_removal
 from .uninstall_growth import PreservationUnavailable
 from .online_shrink import OnlineShrink, OnlineDecision, inspect as inspect_online, allocation as online_allocation, fallback_plan
-from .model_compat import decision as model_decision, runtime_warning, mu300_runtime, require_approval
+from .model_compat import decision as model_decision, mu300_runtime, require_approval
 from .ssh_runtime import HostRuntimeError, load_ssh, connect_ssh
 from . import boot_recovery
 from . import expand_space
 
-METHODS = {'tf', 'part', 'reinstall', 'image', 'boot', 'update', 'uninstall', 'expand'}
+METHODS = {'part', 'reinstall', 'image', 'boot', 'update', 'uninstall', 'expand'}
+
+
+def runtime_info():
+    """The host is a plain Windows or Linux desktop process."""
+    return {'platform': 'desktop'}
 
 
 def plan_install(package, device, choices):
@@ -42,35 +47,28 @@ def plan_install(package, device, choices):
     if method == 'uninstall':
         raise ValueError('Uninstall requires device evidence planning / 卸载需要专用的设备证据检查与卸载计划')
     if method == 'update':
-        return {'method': method, 'wipe': False, 'openwrt_bytes': device['capacity'], 'two_stage': False,
+        return {'method': method, 'wipe': False, 'immortalwrt_bytes': device['capacity'], 'two_stage': False,
                 'preserves_settings': True, 'host': choices['host'], 'grow': True}
     size = choices.get('size_gib', 4)
     if type(size) not in (float, int) or not math.isfinite(size) or size <= 0:
         raise ValueError('Size must be a positive number / 容量必须为正数')
     size_bytes = math.ceil(size*1024/4)*4*(1 << 20)
-    plan = {'method': method, 'wipe': False, 'two_stage': False, 'openwrt_bytes': size_bytes,
+    plan = {'method': method, 'wipe': False, 'two_stage': False, 'immortalwrt_bytes': size_bytes,
             'android_bytes': device['userdata_bytes'],
             'grow': choices.get('grow', True) if method in ('part','reinstall') else True,
             'target': None, 'data_impact': method}
     storage = device['storage']
     if method == 'boot':
-        plan.update(openwrt_bytes=0, target='misc', temporary=True)
-    elif method == 'tf':
-        if not device.get('tf'):
-            raise ValueError('No TF card / 未检测到 TF 卡')
-        plan.update(target=device['tf'], openwrt_bytes=device['tf_bytes'])
-        plan['target_identity'] = device.get('tf_identity')
-        if plan['openwrt_bytes'] < 2 << 30:
-            raise ValueError('TF target is smaller than the system image / TF 分区小于系统镜像')
+        plan.update(immortalwrt_bytes=0, target='misc', temporary=True)
     elif method == 'reinstall':
         if not device.get('existing'):
             raise ValueError('No existing internal partition / 没有可重装的内置分区')
-        plan.update(target=storage['ROOT'], openwrt_bytes=storage['ROOT_SIZE']*512)
+        plan.update(target=storage['ROOT'], immortalwrt_bytes=storage['ROOT_SIZE']*512)
     elif method == 'image':
         if device['encrypted']:
             raise ValueError('Encrypted userdata cannot boot an image / 加密 userdata 不支持镜像启动')
         uploads = sum((Path(package['path'])/name).stat().st_size for name in package['payloads'])
-        maximum = device['free_bytes'] - (1536 << 20) - uploads - (2 << 30 if package['adapter'] == 'mu300' else 0)
+        maximum = device['free_bytes'] - (1536 << 20) - uploads - (2 << 30)
         if size_bytes < 2 << 30 or size_bytes > maximum:
             raise ValueError(f'Image requires staging space and Android reserve; maximum {max(0,maximum)/(1<<30):.2f} GiB / 镜像大小超出含临时空间与 Android 预留的范围')
         plan.update(target='userdata-image', maximum_bytes=maximum, experimental=True)
@@ -78,13 +76,13 @@ def plan_install(package, device, choices):
         if device.get('existing'):
             raise ValueError('Internal partition exists; choose update or reinstall / 已存在内置分区，请选择更新或重装')
         if size_bytes < 2 << 30:
-            raise ValueError('OpenWrt needs at least 2 GiB / OpenWrt 至少需要 2 GiB')
+            raise ValueError('ImmortalWrt needs at least 2 GiB / ImmortalWrt 至少需要 2 GiB')
         if not device['gpt']['empty']:
             raise ValueError('No unused GPT entry / GPT 没有可用分区条目')
         candidates = [(n, a) for a, n in device['gpt']['safe_gaps'] if n*512 >= size_bytes]
         gap = max(candidates)[1] if candidates and device['gpt']['empty'] else None
         if gap is not None:
-            plan.update(gap_start=gap, target='GPT unallocated space', two_stage=package['adapter'] == 'e5')
+            plan.update(gap_start=gap, target='GPT unallocated space', two_stage=False)
         else:
             online = device.get('online_shrink',{})
             online_reason = online.get('reason')
@@ -125,8 +123,6 @@ class Service:
         self.verification_request = None
         self.reboot_request = None
         self.verification_wake = threading.Event()
-        from .ota_desktop import Desktop
-        self.ota = Desktop(self.package_root, self.emit, self.store.base)
 
     def emit(self, kind, data, request_id=None):
         event = {'protocol': 1, 'type': kind, 'data': data}
@@ -157,10 +153,6 @@ class Service:
             raise ValueError('Command must be a string / 命令格式无效')
         if not isinstance(p, dict):
             raise ValueError('Parameters must be an object')
-        if command.startswith('ota_'):
-            if self.worker and self.worker.is_alive():
-                raise ValueError('Another installer task is running')
-            return self.ota.dispatch(command, p)
         if command == 'hello':
             return {'protocol': 1, 'app_data': str(self.store.base), 'package_path': self.package_root,
                     'transactions': [self.public(r) for r in self.store.list()]}
@@ -213,13 +205,13 @@ class Service:
                 self.reboot_request = context.record['id']
                 self.verification_wake.set()
             return {'accepted':True}
-        if command == 'verify_openwrt':
+        if command == 'verify_immortalwrt':
             context = self.active
             if (not context or not self.worker or not self.worker.is_alive() or
                     p.get('transaction') != context.record['id'] or context.record['unsafe'] or
-                    context.record['stage'] != 'openwrt_boot' or
+                    context.record['stage'] != 'immortalwrt_boot' or
                     context.record['status'] not in ('waiting_user','waiting_device')):
-                raise ValueError('OpenWrt verification is unavailable at this stage / 当前阶段不能确认 OpenWrt 启动')
+                raise ValueError('ImmortalWrt verification is unavailable at this stage / 当前阶段不能确认 ImmortalWrt 启动')
             host = p.get('host', '')
             password = p.get('password', '')
             if not isinstance(host,str) or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9.-]{0,252}',host):
@@ -238,10 +230,9 @@ class Service:
             header['model_warning'] = record['device'].get('model_mismatch')
             header['model_override'] = record.get('model_override')
             header['package'] = {key:record['package'].get(key) for key in ('adapter','profile','kernel','layout')}
-            from .host import runtime_info
             header['current_installer']=runtime_info()
             header['operation_installer']=record.get('installer_environment')
-            parts = ['OpenWrt Installer diagnostics (redacted)\n'+ctx.sanitize(json.dumps(header,ensure_ascii=False,indent=2))]
+            parts = ['ImmortalWrt Installer diagnostics (redacted)\n'+ctx.sanitize(json.dumps(header,ensure_ascii=False,indent=2))]
             for name in ('debug.previous.ndjson','debug.ndjson'):
                 path = ctx.directory/name
                 if path.is_file():
@@ -343,9 +334,7 @@ class Service:
                 pending = any(item['device'].get('cid') == device.get('cid') and item['status'] != 'completed' and
                               (choices.get('method') != 'uninstall' and item['choices'].get('method') == 'uninstall' and item['effects'].get('uninstall-arm') or
                                item['choices'].get('method') == 'expand' and item['effects'].get('expand-gpt')) for item in self.store.list())
-                fresh_native_removal = (choices.get('method') == 'uninstall' and
-                                        self.package.get('profile') in ('u30pro','f50pro') and device.get('existing'))
-                if pending or (b'openwrt.uninstall=1' in header[44:1580].split(b'\0',1)[0].split() and not fresh_native_removal):
+                if pending or b'immortalwrt.uninstall=1' in header[44:1580].split(b'\0',1)[0].split():
                     raise RecoveryRequired('Storage maintenance is already pending. Resume/import its saved record; do not create another operation. / 已有未完成的存储维护，请继续或导入原记录，不要创建新操作。')
             if choices.get('method') == 'uninstall':
                 def authorize_reset(fingerprint):
@@ -404,13 +393,6 @@ class Service:
                 raise ValueError('Choose whether to prepare an erase-data plan / 请先选择是否准备清空数据的后备计划')
             if record.get('expand_reset_offer',{}).get('state')=='awaiting':
                 raise ValueError('Review the expansion reset choice first / 请先确认扩容是否改为清空数据方案')
-            nv = record.get('nv_recovery', {})
-            if nv.get('state') == 'awaiting':
-                if (p.get('nv_confirmation') != 'yes' or
-                        not secrets.compare_digest(str(p.get('nv_nonce', '')), str(nv['nonce']))):
-                    raise ValueError('Confirm original-NV recovery / 请确认是否放弃工作 NV、改用本机原始 NV')
-                nv['state'] = 'confirmed'
-                nv['confirmed_at'] = time.time()
             if record['status'] == 'completed':
                 return self.public(record)
             if (record['choices'].get('method') == 'uninstall' and record['status'] == 'ready' and
@@ -489,16 +471,7 @@ class Service:
                 raise ValueError('Unsupported transaction version')
             target = self.store.directory(record['id'])
             from .recovery_records import import_record
-            from . import host
-            embedded = host.current()
-            temporary = embedded.recovery_import_root(directory) if embedded is not None else None
             record = import_record(directory, target, record)
-            if temporary is not None:
-                try:
-                    shutil.rmtree(temporary)
-                except OSError:
-                    self.emit('notice', dict(level='warning', code='recovery_import_cleanup',
-                        message='Record imported; temporary extraction could not be removed / 记录已导入，但临时解压目录未能清理'))
             return self.public(record)
         raise ValueError('Unsupported command / 不支持的命令')
 
@@ -547,26 +520,26 @@ class Service:
                 _, out, err = client.exec_command(script, timeout=15)
                 data = out.read()
                 if out.channel.recv_exit_status():
-                    raise ValueError('OpenWrt preflight failed / OpenWrt 预检失败')
+                    raise ValueError('ImmortalWrt preflight failed / ImmortalWrt 预检失败')
                 return data
             def read(script):return read_bytes(script).decode('utf-8','replace').strip()
             if read('id -u') != '0':
                 raise ValueError('SSH root required')
-            kind = self.package['adapter']
-            profile = read('cat /etc/e5/device-profile' if kind == 'e5' else 'if [ -s /etc/mu300/model ]; then cat /etc/mu300/model; else cat /run/mu300/device; fi')
-            cid = read(storage_io.runtime_identity_script(self.package['adapter']))
+            if self.package['adapter'] != 'mu300':
+                raise ValueError('Only MU300 packages are supported / 仅支持 MU300 安装包')
+            profile = read('if [ -s /etc/mu300/model ]; then cat /etc/mu300/model; else cat /run/mu300/device; fi')
+            cid = read(storage_io.runtime_identity_script('mu300'))
             if not re.fullmatch('[a-f0-9]{32}', cid):
-                raise ValueError('Cannot establish OpenWrt internal-storage identity / 无法确认 OpenWrt 内置存储身份')
+                raise ValueError('Cannot establish ImmortalWrt internal-storage identity / 无法确认 ImmortalWrt 内置存储身份')
             capacity = int(read("df -Pk / | awk 'END {print $2}'"))*1024
-            root_dev = read('cat /run/mu300/disk-dev' if kind == 'mu300' else
-                            "readlink -f $(awk '$2==\"/\" {print $1}' /proc/mounts | tail -1)")
+            root_dev = read('cat /run/mu300/disk-dev')
             if re.fullmatch(r'/dev/(?:block/)?(?:mmcblk\d+(?:p\d+)?|sd[a-z]+(?:[1-9][0-9]*)?|loop\d+)', root_dev):
                 raw = read_bytes(f'dd if={root_dev} bs=1024 skip=1 count=1 2>/dev/null')
                 capacity = verify_ext4_capacity(raw, 0)
             result = dict(serial='ssh:'+key, cid=cid, ssh_key=key, host=host, profile=profile,
-                        model=profile.upper(), system='OpenWrt', slot=read('cat /run/mu300/linux-slot') if kind == 'mu300' else 'B',
+                        model=profile.upper(), system='ImmortalWrt', slot=read('cat /run/mu300/linux-slot'),
                         root=True, readiness='ready', capacity=capacity)
-            warning = (mu300_runtime(profile,self.package['profile']) if kind=='mu300' else runtime_warning(self.package['profile'],profile))
+            warning = mu300_runtime(profile,self.package['profile'])
             if warning: result['model_mismatch'] = warning
             return result
         finally:
@@ -575,7 +548,6 @@ class Service:
     def run(self, context, adapter):
         r = context.record
         try:
-            from .host import runtime_info
             r['installer_environment']=runtime_info()
             self.store.save(r)
             context.log('Installer runtime: '+json.dumps(r['installer_environment'],sort_keys=True),scope='host')
@@ -596,19 +568,19 @@ class Service:
                     except Pending:
                         self.wait_android(context,adapter)
                         OnlineShrink(adapter).run()
-                if r['stage'] in ('openwrt_boot', 'verify_capacity') or installation_committed(r):
-                    self.openwrt_wait_stage(context)
-                    return self.wait_openwrt(context, adapter)
+                if r['stage'] in ('immortalwrt_boot', 'verify_capacity') or installation_committed(r):
+                    self.immortalwrt_wait_stage(context)
+                    return self.wait_immortalwrt(context, adapter)
                 if r.get('legacy'):
                     self.wait_android(context, adapter)
                 else:
                     if r['choices']['method'] != 'update':
                         actual = self.wait_android(context, adapter, require_new_boot=False)
-                        # Recompute immediately before execution; do not accept stale TF geometry or GPT gaps.
+                        # Recompute immediately before execution; do not accept stale GPT gaps.
                         if r['plan'].get('shrink_strategy') == 'online-f2fs':
                             actual['online_shrink'] = inspect_online(adapter,actual)
                         fresh = plan_install(r['package'], actual, r['choices'])
-                        for key in ('wipe', 'target', 'openwrt_bytes', 'android_bytes', 'gap_start', 'target_identity'):
+                        for key in ('wipe', 'target', 'immortalwrt_bytes', 'android_bytes', 'gap_start', 'target_identity'):
                             if fresh.get(key) != r['plan'].get(key):
                                 raise ValueError('Installation plan changed; inspect and confirm again / 安装计划发生变化，请重新检查并确认: '+key)
                 context.stage('prepare')
@@ -620,9 +592,9 @@ class Service:
                 if result is not None and getattr(result, 'state', '') == 'pending' and r.get('legacy'):
                     self.wait_android(context, adapter)
                     result = adapter.execute()
-                self.openwrt_wait_stage(context)
-                self.wait_openwrt(context, adapter)
-        except (NVConfirmationRequired, OnlineDecision, expand_space.FormatRequired):
+                self.immortalwrt_wait_stage(context)
+                self.wait_immortalwrt(context, adapter)
+        except (OnlineDecision, expand_space.FormatRequired):
             # The decision and progress have already been saved automatically.
             return
         except Cancelled:
@@ -667,11 +639,11 @@ class Service:
     @staticmethod
     def can_reboot_device(record):
         return (not record.get('unsafe') and not record.get('cancel_requested') and
-                record.get('stage') == 'openwrt_boot' and
+                record.get('stage') == 'immortalwrt_boot' and
                 record.get('status') in ('waiting_user','waiting_device') and
-                record.get('choices',{}).get('method') in ('tf','part','reinstall','image','boot') and
+                record.get('choices',{}).get('method') in ('part','reinstall','image','boot') and
                 record.get('details',{}).get('reboot_manually') is True and
-                not record.get('openwrt_confirmed') and not record.get('adb_reboot_requested'))
+                not record.get('immortalwrt_confirmed') and not record.get('adb_reboot_requested'))
 
     def process_device_reboot(self, context, adapter):
         """Run on the existing device-owning worker, never during an install write."""
@@ -690,7 +662,7 @@ class Service:
                 raise ValueError('The recorded Android device is unavailable; if already restarting, wait, otherwise restart it manually / 无法确认原 Android 设备；若已重启请等待，否则请手动重启')
             context.boundary()
             r['adb_reboot_requested'] = True
-            self.openwrt_wait_stage(context)
+            self.immortalwrt_wait_stage(context)
             context.log('Requesting ADB reboot of the verified installation device / 正在请求已核验设备通过 ADB 重启',scope='reboot')
             submitted = True
             adapter.adb.call('reboot',timeout=15)
@@ -702,32 +674,30 @@ class Service:
                 isinstance(error,ConnectionError) and any(word in str(error).lower()
                     for word in ('closed','offline','not found','no devices','reset','eof','disconnected')))
             if lost:
-                context.log('ADB disconnected after the reboot request; waiting for OpenWrt / 重启请求后 ADB 已断开，等待 OpenWrt',scope='reboot')
+                context.log('ADB disconnected after the reboot request; waiting for ImmortalWrt / 重启请求后 ADB 已断开，等待 ImmortalWrt',scope='reboot')
             else:
                 r['adb_reboot_requested'] = False
-                self.openwrt_wait_stage(context,str(error))
+                self.immortalwrt_wait_stage(context,str(error))
         finally:
             with self.verification_lock:
                 if self.reboot_request == r['id']:
                     self.reboot_request = None
 
-    def openwrt_wait_stage(self, context, error=None, connection_state=None):
+    def immortalwrt_wait_stage(self, context, error=None, connection_state=None):
         r = context.record
         # These entrypoints send their own reboot request. The other install
         # paths finish after verified writes and explicitly leave reboot to the user.
         manual = r['choices']['method'] not in ('update','boot')
-        manual = manual and not r.get('openwrt_confirmed',False) and not r.get('adb_reboot_requested',False)
-        host = r['choices'].get('host') or ('192.168.9.1' if r['package']['adapter'] == 'e5' else
-                '192.168.77.1')
-        context.stage('openwrt_boot', 'waiting_user' if manual or error else 'waiting_device',
-                      host=host, reboot_manually=manual, boot_confirmed=bool(r.get('openwrt_confirmed')),
+        manual = manual and not r.get('immortalwrt_confirmed',False) and not r.get('adb_reboot_requested',False)
+        host = r['choices'].get('host') or '192.168.77.1'
+        context.stage('immortalwrt_boot', 'waiting_user' if manual or error else 'waiting_device',
+                      host=host, reboot_manually=manual, boot_confirmed=bool(r.get('immortalwrt_confirmed')),
                       verification_error=error, connection_state=connection_state)
 
-    def wait_openwrt(self, context, adapter):
+    def wait_immortalwrt(self, context, adapter):
         paramiko = load_ssh()
         r = context.record
-        host = r['choices'].get('host') or ('192.168.9.1' if r['package']['adapter'] == 'e5' else
-                '192.168.77.1')
+        host = r['choices'].get('host') or '192.168.77.1'
         # No network/interface changes and no automatic hotspot connection.
         while True:
             context.boundary()
@@ -740,9 +710,9 @@ class Service:
                 _, host, adapter.password = pending
                 context.private.append(adapter.password)
                 r['choices']['host'] = host
-                r['openwrt_confirmed'] = True
-                self.openwrt_wait_stage(context)
-                context.log('User confirmed OpenWrt boot; checking the selected management address', scope='verification')
+                r['immortalwrt_confirmed'] = True
+                self.immortalwrt_wait_stage(context)
+                context.log('User confirmed ImmortalWrt boot; checking the selected management address', scope='verification')
             client = paramiko.SSHClient()
             client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
             try:
@@ -771,10 +741,7 @@ class Service:
                         raise Pending()
                 context.stage('verify_capacity')
                 # SSH exec preserves raw stdout bytes; no encoding/od/SFTP.
-                if r['package']['adapter'] == 'e5':
-                    dev = read("readlink -f $(awk '$2==\"/\" {print $1}' /proc/mounts | tail -1)")
-                else:
-                    dev = read('cat /run/mu300/disk-dev')
+                dev = read('cat /run/mu300/disk-dev')
                 if not re.fullmatch(r'/dev/(?:block/)?(?:mmcblk\d+(?:p\d+)?|sd[a-z]+(?:[1-9][0-9]*)?|loop\d+)', dev):
                     raise ValueError('Cannot identify installed root block device')
                 raw = read_bytes(f'dd if={dev} bs=1024 skip=1 count=1 2>/dev/null')
@@ -782,10 +749,10 @@ class Service:
                 # Never interpret an explicit no-grow installation as a failed resize.
                 grow = (r['plan'].get('grow', r['choices'].get('grow', True))
                         if r['choices']['method'] in ('part', 'reinstall') else True)
-                expected = r['plan']['openwrt_bytes'] if grow else 0
+                expected = r['plan']['immortalwrt_bytes'] if grow else 0
                 capacity = verify_ext4_capacity(raw, 0)
                 r['capacity_check'] = {'device': dev, 'filesystem_bytes': capacity,
-                                       'allocated_bytes': r['plan']['openwrt_bytes'],
+                                       'allocated_bytes': r['plan']['immortalwrt_bytes'],
                                        'expected_bytes': expected, 'grow': grow,
                                        'adapter': r['package']['adapter'], 'model': r['device']['model'],
                                        'method': r['choices']['method'], 'status': 'checking'}
@@ -809,21 +776,21 @@ class Service:
             except Pending:
                 # The old runtime can still answer during the scheduled reboot
                 # delay. It is not proof that the new system has started.
-                self.openwrt_wait_stage(context)
+                self.immortalwrt_wait_stage(context)
             except RecoveryRequired as error:
                 # The default address can belong to another router. Keep all
                 # writes blocked, but let the user select the intended endpoint.
-                self.openwrt_wait_stage(context, str(error))
+                self.immortalwrt_wait_stage(context, str(error))
             except ValueError:
                 raise
             except paramiko.AuthenticationException:
-                self.openwrt_wait_stage(context, 'SSH authentication failed; check the root password / SSH 认证失败，请核对 root 密码')
+                self.immortalwrt_wait_stage(context, 'SSH authentication failed; check the root password / SSH 认证失败，请核对 root 密码')
             except (OSError, EOFError, paramiko.SSHException) as error:
                 # Transport loss is expected during restart, including refused
                 # connections, missing interfaces, timeouts and SSH EOF. Keep
                 # retrying without a user-facing warning or arbitrary deadline.
-                context.log(f'Waiting for OpenWrt reconnection: {type(error).__name__}: {error}', scope='reconnect')
-                self.openwrt_wait_stage(context, connection_state='reconnecting')
+                context.log(f'Waiting for ImmortalWrt reconnection: {type(error).__name__}: {error}', scope='reconnect')
+                self.immortalwrt_wait_stage(context, connection_state='reconnecting')
             finally:
                 client.close()
             for _ in range(40):
@@ -837,9 +804,9 @@ class FilesystemCapacityError(ValueError):
         super().__init__(
             f'Filesystem capacity differs from allocation / 文件系统容量与分配不符: {actual} != {expected}. '
             f'Actual / 实际 {actual/(1 << 30):.2f} GiB; expected / 预期 {expected/(1 << 30):.2f} GiB. '
-            'OpenWrt has started, but capacity verification is incomplete. Keep the system and backups; '
+            'ImmortalWrt has started, but capacity verification is incomplete. Keep the system and backups; '
             'copy diagnostics for review. Retrying only rechecks capacity. / '
-            'OpenWrt 已启动，但容量校验未通过。请保留当前系统和备份，复制诊断日志；重试只复核容量。')
+            'ImmortalWrt 已启动，但容量校验未通过。请保留当前系统和备份，复制诊断日志；重试只复核容量。')
 
 
 def verify_ext4_capacity(superblock, expected):

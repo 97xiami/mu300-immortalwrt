@@ -1,4 +1,4 @@
-# Desktop-only storage policy; this file is never added to the Magisk boot.
+# Desktop-only storage policy; this file is never added to the base boot image.
 . /etc/mu300-storage.sh
 desktop_part() {
     local disk node
@@ -45,7 +45,7 @@ desktop_mount_root() {
             d=$(desktop_part mu300root) || return 1
             desktop_ext4_check "$d" || return 1
             mount -t ext4 -o noatime "$d" /disk || return 1
-            [ -x /disk/openwrt/sbin/init ] && [ -f /disk/.mu300/boot-os ] || { umount /disk; return 1; }
+            [ -x /disk/immortalwrt/sbin/init ] && [ -f /disk/.mu300/boot-os ] || { umount /disk; return 1; }
             rootloop=$d ;;
         data-image)
             d=$(desktop_part userdata) || return 1
@@ -54,17 +54,17 @@ desktop_mount_root() {
             [ "$(od -An -tx2 -j 1080 -N2 "$d" | tr -d ' \n')" != ef53 ] || datafs=ext4
             # Missing/encrypted payloads must not mount userdata read-write.
             case "$datafs" in ext4) mount -t ext4 -o ro,noload "$d" /mu300-data ;; *) mount -t f2fs -o ro,norecovery "$d" /mu300-data ;; esac || return 1
-            [ -f /mu300-data/mu300linux/openwrt.ext4 ] || { umount /mu300-data; return 1; }
+            [ -f /mu300-data/mu300linux/immortalwrt.ext4 ] || { umount /mu300-data; return 1; }
             umount /mu300-data || return 1
             mount -t "$datafs" -o noatime "$d" /mu300-data || return 1
-            [ -f /mu300-data/mu300linux/openwrt.ext4 ] || { umount /mu300-data; return 1; }
+            [ -f /mu300-data/mu300linux/immortalwrt.ext4 ] || { umount /mu300-data; return 1; }
             loops=$(losetup -f)
-            losetup "$loops" /mu300-data/mu300linux/openwrt.ext4 || return 1
+            losetup "$loops" /mu300-data/mu300linux/immortalwrt.ext4 || return 1
             mount -t ext4 -o noatime "$loops" /disk || { losetup -d "$loops"; return 1; }
             rootloop=$loops
             # Keep the backing mount through switch_root, just like the container.
-            mkdir -p /disk/openwrt/mnt/mu300-data
-            mount --move /mu300-data /disk/openwrt/mnt/mu300-data ;;
+            mkdir -p /disk/immortalwrt/mnt/mu300-data
+            mount --move /mu300-data /disk/immortalwrt/mnt/mu300-data ;;
         sd)
             for n in $(seq 1 8); do
                 for d in /dev/mmcblk[1-9]p1 /dev/mmcblk[1-9]; do

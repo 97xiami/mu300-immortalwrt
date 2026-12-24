@@ -37,7 +37,7 @@ describe('root instructions while waiting for Android', () => {
   });
 
   it.each(languages)('%s: every other stage keeps the shared text', language => {
-    for (const stage of [undefined, 'ready', 'android_boot', 'android_setup', 'usb_debugging', 'debug_authorization', 'root_ready', 'openwrt_boot'])
+    for (const stage of [undefined, 'ready', 'android_boot', 'android_setup', 'usb_debugging', 'debug_authorization', 'root_ready', 'immortalwrt_boot'])
       expect(rootHelp(strings[language], stage)).toBeUndefined();
   });
 });

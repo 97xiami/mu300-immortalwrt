@@ -1,5 +1,5 @@
 #!/bin/sh
-# mu300-ttl: the TTL (IPv6: hop limit) of every packet that leaves through mobile data (Ubuntu and OpenWrt).
+# mu300-ttl: the TTL (IPv6: hop limit) of every packet that leaves through mobile data (Ubuntu and ImmortalWrt).
 #   mu300-ttl                 show the setting and the rule in force
 #   mu300-ttl set N           everything out through mobile data leaves with TTL/hop limit N (1-255), kept across
 #                             reboots and updates
@@ -10,9 +10,9 @@
 # 63 (127) - one less than what the device itself sends, which is how an operator can tell tethered traffic apart.
 # With "set 64" every packet leaves exactly like the device's own. The rule matches the interface by name
 # (sipa_eth*), so it survives mobile data reconnecting, and it lives in its own nftables table (inet mu300_ttl),
-# next to OpenWrt's fw4 and the Ubuntu firewall.
+# next to ImmortalWrt's fw4 and the Ubuntu firewall.
 export PATH="$PATH:/opt/mu300/bin:/usr/sbin:/sbin"
-# OpenWrt uses the same explicit backend as the LuCI page. Ubuntu retains its
+# ImmortalWrt uses the same explicit backend as the LuCI page. Ubuntu retains its
 # nftables CLI below; this is a platform distinction, never an error fallback.
 if [ -f /etc/openwrt_release ]; then
     exec /usr/libexec/unisoc-modem/ttl-engine "$@"

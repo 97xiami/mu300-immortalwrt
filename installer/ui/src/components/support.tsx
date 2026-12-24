@@ -6,7 +6,6 @@ import {strings, type Language} from '../i18n';
 import fallback from '../assets/donation-fallback.png';
 
 export const REPOSITORIES = [
-  {id:'e5',name:'e5-linux',url:'https://github.com/sprd-linux-devs/e5-linux',authors:'Enceka · Minikano'},
   {id:'mu300',name:'mu300-linux',url:'https://github.com/dikeckaan/mu300-linux',authors:'dikeckaan · Minikano'},
 ] as const;
 export type RepositoryId = typeof REPOSITORIES[number]['id'];
@@ -35,7 +34,7 @@ export function SupportDialog({language,onOpenChange,onRepository}:{language:Lan
   }, [source,loaded]);
   return <Dialog open onOpenChange={onOpenChange}>
     <DialogContent closeLabel={t.closeSupport} className="support-dialog">
-      <div className="dialog-heading"><div className="eyebrow">MINIKANO · OPENWRT INSTALLER</div><DialogTitle>{t.support}</DialogTitle><DialogDescription>{t.supportDescription}</DialogDescription></div>
+      <div className="dialog-heading"><div className="eyebrow">MINIKANO · IMMORTALWRT INSTALLER</div><DialogTitle>{t.support}</DialogTitle><DialogDescription>{t.supportDescription}</DialogDescription></div>
       <div className="support-body scroll-area">
         <div className="support-star-intro"><strong>{t.starTitle}</strong><p>{t.starDescription}</p></div>
         <div className="support-repositories">{REPOSITORIES.map(repo => <a key={repo.id} className="support-repository" href={repo.url} title={repo.url} aria-label={`${t.starAction}: ${repo.name}`} onClick={event => {event.preventDefault();onRepository(repo.id);}}>

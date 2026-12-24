@@ -1,8 +1,8 @@
 #!/bin/bash
 # Mobile data on the MU300 modem without Android RIL: AT commands on /dev/stty_nr1, data over sipa_eth<cid-1>.
 # usage: mobile-data up [APN] | radio-on | down | status | signal | at "CMD" | sim-reset | watch
-# MU300_NETIFD=1 mobile-data up [APN]: only attach and print IFACE/IP/PREFIX/DNS1/DNS2 (OpenWrt netifd protocol)
-# OpenWrt: od/timeout come from the static busybox in /opt/mu300/busybox-bin
+# MU300_NETIFD=1 mobile-data up [APN]: only attach and print IFACE/IP/PREFIX/DNS1/DNS2 (ImmortalWrt netifd protocol)
+# ImmortalWrt: od/timeout come from the static busybox in /opt/mu300/busybox-bin
 export PATH="$PATH:/opt/mu300/busybox-bin"
 set -euo pipefail
 DEV=${MU300_AT_DEV:-/dev/stty_nr1}
@@ -695,7 +695,7 @@ up_locked() {
     # sipa_dele must probe after the CP packet domain exists but before the PDP
     # resource graph becomes active. Loading it later raced CGACT and produced
     # a reproducible CFI panic in sipa_delegate. extra-modules deliberately
-    # leaves this step to us on OpenWrt so the order is deterministic.
+    # leaves this step to us on ImmortalWrt so the order is deterministic.
     _m=/lib/modules/$(uname -r)
     if [ -f "$_m/sipa-dele.ko" ] || [ -f "$_m/extra/sipa-dele.ko" ]; then
         MU300_DELE_WAIT=20 /opt/mu300/bin/sipa-dele-start >/tmp/mu300-sipa-dele.log 2>&1 || {
@@ -741,8 +741,8 @@ up_locked() {
     iid=$(v6_iid)
     # Without an IPv6 address from the network, switch IPv6 off on this interface, as Android does: otherwise it
     # carries a link-local address and sends router solicitations and multicast into a bearer that is IPv4 only
-    # (FINDINGS 13f). With one, v6_up below (systemd) or the proto handler (OpenWrt) sets it up.
-    # On OpenWrt this is undone a moment later - netifd turns IPv6 back on while it configures the interface -
+    # (FINDINGS 13f). With one, v6_up below (systemd) or the proto handler (ImmortalWrt) sets it up.
+    # On ImmortalWrt this is undone a moment later - netifd turns IPv6 back on while it configures the interface -
     # so the proto handler repeats it after proto_send_update. Here it is for the systemd path, which configures
     # the interface itself and where it sticks.
     if [ "${MU300_PDP_TYPE:-IP}" = IP ] && [ -w "/proc/sys/net/ipv6/conf/$IFACE/disable_ipv6" ]; then
@@ -758,7 +758,7 @@ up_locked() {
         [ -w "/proc/sys/net/ipv6/conf/$IFACE/accept_ra" ] && echo 2 > "/proc/sys/net/ipv6/conf/$IFACE/accept_ra"
     fi
     # Select the steady network colour before returning to netifd. Previously
-    # this lived after the return, so every OpenWrt connection stayed forever
+    # this lived after the return, so every ImmortalWrt connection stayed forever
     # in the earlier "modem" blink state.
     if [ "$DEVICE" = u30air ]; then
         led_up
@@ -770,7 +770,7 @@ up_locked() {
         esac
     fi
     if [ "${MU300_NETIFD:-0}" = 1 ]; then
-        # OpenWrt: netifd (proto mu300cell) configures the address, routes, DNS and firewall itself
+        # ImmortalWrt: netifd (proto mu300cell) configures the address, routes, DNS and firewall itself
         printf 'IFACE=%s\nIP=%s\nPREFIX=%s\nDNS1=%s\nDNS2=%s\nIID6=%s\nPDP_TYPE=%s\n' "$IFACE" "$ip4" "$prefix" "$dns1" "$dns2" "$iid" "${MU300_PDP_TYPE:-IP}"
         return 0
     fi
@@ -888,7 +888,7 @@ watch_address_state() {
 
 watch() {
     local fails=0 context_state address_state
-    # OpenWrt uses ubus events; Ubuntu retains its existing watchdog wait.
+    # ImmortalWrt uses ubus events; Ubuntu retains its existing watchdog wait.
     watch_events_stop() { :; }
     watch_next() { sleep "${MU300_WATCH_INTERVAL:-30}"; }
     if [ "${MU300_NETIFD:-0}" = 1 ]; then
@@ -981,7 +981,7 @@ watch() {
         led-status offline 2>/dev/null || true
         [ "$DEVICE" = u30air ] && led off
         if [ "${MU300_NETIFD:-0}" = 1 ]; then
-            ifup "${MU300_WAN:-wan}"   # OpenWrt: let netifd run the mu300cell protocol again
+            ifup "${MU300_WAN:-wan}"   # ImmortalWrt: let netifd run the mu300cell protocol again
         else
             ( up ) || echo "reconnect failed, retrying" >&2
         fi

@@ -16,7 +16,6 @@ Example:
     --ueventd-perms android-vendor/ueventd-perms.sh --out boot-linux-slotb.img
 """
 import argparse
-import re
 import hashlib
 import json
 import os
@@ -123,11 +122,8 @@ def main():
                     help='write only the device-independent ramdisk segment (init, busybox, modules) to --out, for '
                          'mu300-update to put behind the ramdisk of the boot image already on the device')
     ap.add_argument('--modules', required=True, type=Path, help='flat directory with the built .ko files')
-    ap.add_argument('--module-order', type=Path, default=HERE / 'module-order.txt')
-    ap.add_argument('--device-modules', action='append', default=[], metavar='NAME=DIR',
-                    help='modules built for another device of this family (u30air=out/u30air): they go to '
-                         'linux-modules/NAME/ with boot/module-order-NAME.txt, and init loads them in place of the '
-                         'ones of the same name when it runs on that device')
+    ap.add_argument('--module-order', type=Path, default=HERE.parent / 'upstream' / 'module-order.txt',
+                    help='modules loaded at early boot; default: upstream/module-order.txt')
     ap.add_argument('--device', choices=['f50', 'v50', 'u30air'],
                     help='fallback board identity in /etc/mu300-device; the live device tree takes priority')
     ap.add_argument('--root-target', choices=['sd'],
@@ -168,23 +164,6 @@ def main():
         if not ko.exists():
             sys.exit(f'missing module {ko}')
         files['linux-modules/' + name] = (ko.read_bytes(), stat.S_IFREG | 0o644)
-    for spec in a.device_modules:
-        dev, _, ddir = spec.partition('=')
-        order = HERE / f'module-order-{dev}.txt'
-        files[f'etc/module-order-{dev}'] = (text(order), stat.S_IFREG | 0o644)
-        dirs.add('linux-modules/' + dev)
-        # the kernel these were built for: a mainline kernel's generic segment replaces the modules and the order
-        # of the base set, but not these, and init must not load them into a kernel they were not built for
-        vermagic = re.search(rb'vermagic=(\S+)', next(Path(ddir).glob('*.ko')).read_bytes()).group(1)
-        files[f'linux-modules/{dev}/kernel.release'] = (vermagic + b'\n', stat.S_IFREG | 0o644)
-        for name in order.read_text().split():
-            ko = Path(ddir) / name
-            if ko.exists():
-                files[f'linux-modules/{dev}/{name}'] = (ko.read_bytes(), stat.S_IFREG | 0o644)
-            elif 'linux-modules/' + name not in files:
-                if not (a.modules / name).exists():
-                    sys.exit(f'missing module {name} for {dev} (neither {ko} nor in --modules)')
-                files['linux-modules/' + name] = ((a.modules / name).read_bytes(), stat.S_IFREG | 0o644)
     if a.trial_guard and a.generic_ramdisk:
         ap.error('--trial-guard does not go into a generic ramdisk')
     if a.root_target:
@@ -259,8 +238,9 @@ def main():
                 else:
                     files[rel] = (f.read_bytes(), stat.S_IFREG | (0o755 if os.access(f, os.X_OK) else 0o644))
 
-    # must match vendor_boot's LZ4 legacy framing: a gzip segment makes this 5.4 kernel fall
-    # back to the /dev/ram0 image path and panic "Unable to mount root fs on unknown-block(1,0)"
+    # must match vendor_boot's LZ4 legacy framing: the bootloader and the stock 5.4 kernel only accept it (a gzip
+    # segment made the stock kernel fall back to the /dev/ram0 image path and panic "Unable to mount root fs on
+    # unknown-block(1,0)"), and the same framing is used for the 6.18 ramdisk segment.
     ram = lz4_legacy(cpio_archive(dirs, files))
     assert ram[:4] == bytes.fromhex('02214c18')
     if a.append_ramdisk:

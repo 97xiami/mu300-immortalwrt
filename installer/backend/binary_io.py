@@ -11,7 +11,7 @@ def pull_binary(call, shell, command, destination, expected_size=None, limit=16 
     """Stage in shell-owned Android storage, pull bytes and verify all hashes."""
     destination = Path(destination)
     partial = destination.with_name(destination.name+'.partial')
-    directory = '/data/local/tmp/openwrt-read-'+secrets.token_hex(12)
+    directory = '/data/local/tmp/immortalwrt-read-'+secrets.token_hex(12)
     remote = directory+'/data.bin'
     free = int(shell("df -Pk /data/local/tmp | tail -n1 | awk '{print $4}'", root=False, timeout=20).strip())*1024
     if expected_size is not None and expected_size <= 0:

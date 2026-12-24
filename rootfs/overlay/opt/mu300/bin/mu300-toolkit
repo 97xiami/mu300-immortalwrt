@@ -1,5 +1,5 @@
 #!/bin/sh
-# mu300-toolkit: raspi-config style menu and task-manager view for the MU300 (Ubuntu and OpenWrt, POSIX sh + awk).
+# mu300-toolkit: raspi-config style menu and task-manager view for the MU300 (Ubuntu and ImmortalWrt, POSIX sh + awk).
 #   mu300-toolkit              menu
 #   mu300-toolkit top          live monitor: CPU/core load and frequency, RAM, temperatures, network rates, processes
 #   mu300-toolkit info         one-shot summary
@@ -29,7 +29,7 @@ else
     B= D= R= G= Y= C= N=
 fi
 
-is_openwrt() { [ -e /etc/openwrt_release ]; }
+is_immortalwrt() { [ -e /etc/openwrt_release ]; }
 need_root() {
     [ "$(id -u)" = 0 ] && return 0
     if command -v sudo >/dev/null; then exec sudo "$0" "$@"; fi
@@ -44,7 +44,7 @@ conf_set() {  # conf_set KEY VALUE
 pause() { printf '\n%sPress Enter to continue%s' "$D" "$N"; read -r _; }
 title() { printf '\033[H\033[2J%s mu300-toolkit %s %s%s\n\n' "$B$C" "$N$B" "$1" "$N"; }
 
-# ---------------------------------------------------------------- services (systemd on Ubuntu, procd on OpenWrt)
+# ---------------------------------------------------------------- services (systemd on Ubuntu, procd on ImmortalWrt)
 svc() {  # svc ACTION NAME ; ACTION: start stop restart enable disable status
     if command -v systemctl >/dev/null; then
         case $1 in
@@ -575,7 +575,7 @@ menu_wifi() {
             3) title "Wi-Fi"; /opt/mu300/bin/wifi-client up 2>&1 | sed 's/^/  /'; pause ;;
             4) title "Wi-Fi"; /opt/mu300/bin/wifi-client disconnect 2>&1 | sed 's/^/  /'; pause ;;
             5) title "Wi-Fi"; /opt/mu300/bin/wifi-client forget 2>&1 | sed 's/^/  /'; pause ;;
-            6) if is_openwrt; then wifi reload; else svc restart mu300-hotspot; fi; echo "  restarted"; pause ;;
+            6) if is_immortalwrt; then wifi reload; else svc restart mu300-hotspot; fi; echo "  restarted"; pause ;;
             7) title "Hotspot"
                printf '  name and password live in %s/etc/mu300/hotspot.conf%s:\n\n' "$B" "$N"
                sed -n 's/^\(SSID\|BAND\|CHANNEL\|COUNTRY\)=/  &/p' /etc/mu300/hotspot.conf 2>/dev/null
@@ -644,9 +644,9 @@ menu_network() {
                printf '\n'; ip route | sed 's/^/  /'; pause ;;
             3) title "Mobile data"; timeout 30 /opt/mu300/bin/mobile-data status 2>&1 | sed 's/^/  /'; pause ;;
             4) menu_signal ;;
-            5) if is_openwrt; then ifdown wan; ifup wan; else svc restart mu300-mobile-data; fi
+            5) if is_immortalwrt; then ifdown wan; ifup wan; else svc restart mu300-mobile-data; fi
                echo "  reconnect started"; pause ;;
-            6) if is_openwrt; then ifdown wan; else svc stop mu300-mobile-data; fi; pause ;;
+            6) if is_immortalwrt; then ifdown wan; else svc stop mu300-mobile-data; fi; pause ;;
             7) menu_wifi ;;
             8) menu_ttl ;;
             *) return ;;
@@ -713,10 +713,10 @@ menu_system() {
                case $h in
                    "") ;;
                    *[!A-Za-z0-9-]*) echo "  letters, digits and - only"; pause ;;
-                   *) if is_openwrt; then uci set system.@system[0].hostname="$h"; uci commit system; /etc/init.d/system reload
+                   *) if is_immortalwrt; then uci set system.@system[0].hostname="$h"; uci commit system; /etc/init.d/system reload
                       else hostnamectl set-hostname "$h" 2>/dev/null || { echo "$h" > /etc/hostname; hostname "$h"; }; fi ;;
                esac ;;
-            5) if is_openwrt; then
+            5) if is_immortalwrt; then
                    printf '  current: %s\n  zonename (e.g. Europe/Istanbul) and POSIX TZ (e.g. <+03>-3)\n  zonename: ' "$(uci -q get system.@system[0].zonename)"; read -r zn
                    printf '  TZ: '; read -r tz
                    [ -n "$zn" ] && [ -n "$tz" ] && { uci set system.@system[0].zonename="$zn"; uci set system.@system[0].timezone="$tz"; uci commit system; /etc/init.d/system reload; }

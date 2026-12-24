@@ -101,7 +101,7 @@ int main(void)
     memcpy(raw + 5120, raw + 1024, SB_BYTES); assert(decode(raw, &g));
     /* Exercise the actual compare/write/fsync/readback primitives on an owned
      * temporary regular file. Never open a system block device in this test. */
-    char temp[] = "/tmp/openwrt-online-native-XXXXXX";
+    char temp[] = "/tmp/immortalwrt-online-native-XXXXXX";
     int fd = mkstemp(temp); assert(fd >= 0);
     struct image old = { saved, sizeof(saved) }, next = { raw, sizeof(raw) };
     assert(commit_image(fd, &old, 0)); assert(matches(fd, &old, 0));

@@ -67,7 +67,7 @@ EOF
         dd of=/run/part-bcb bs=1 seek=64 conv=notrunc 2>/dev/null || return 1
     printf '%b' "$(echo "$bc" | sed 's/../\\x&/g')" > /run/part-android-bc
     [ "$(wc -c < /run/part-android-bc)" = 32 ] || return 1
-    echo '2/3 rebuilding userdata and reserving OpenWrt partition' > /run/part-status
+    echo '2/3 rebuilding userdata and reserving ImmortalWrt partition' > /run/part-status
     /usr/bin/ucode /usr/share/mu300-gpt carve-userdata "$disk" "$target" "$need" "$previous" > /run/part-carve.log 2>&1 || return 1
     root_start=$((start + target))
     actual=$(/usr/bin/ucode /usr/share/mu300-gpt list "$disk") || return 1

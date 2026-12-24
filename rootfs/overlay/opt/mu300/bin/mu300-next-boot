@@ -3,7 +3,7 @@
 #   mu300-next-boot linux          Linux stays the default (re-armed on every successful boot)
 #   mu300-next-boot android        next reboot (and later ones) go to Android
 #   mu300-next-boot attempts [N]   show, or set, how many boots in a row may fail before Android takes over (1-6)
-#   --auto-default      OpenWrt one-minute task; explicit choices in this boot take priority
+#   --auto-default      ImmortalWrt one-minute task; explicit choices in this boot take priority
 #   mu300-next-boot --rearm        used by mu300-boot-ok.service after a successful boot
 #   mu300-next-boot --trial        try an updated Linux boot without changing the saved default
 #   mu300-next-boot status
@@ -11,7 +11,7 @@
 # (Android) when it finds tries=1, so N boots that never reach mu300-boot-ok land in Android on the next one.
 # A boot that does reach it arms N+1 again. N lives in .mu300/boot-attempts on the Linux disk, shared by every
 # system there and by the initramfs; without the file it is 6 (LK's maximum tries=7).
-# OpenWrt: od/timeout come from the static busybox in /opt/mu300/busybox-bin
+# ImmortalWrt: od/timeout come from the static busybox in /opt/mu300/busybox-bin
 export PATH="$PATH:/opt/mu300/busybox-bin"
 set -eu
 CONF=/etc/mu300/default-boot
@@ -107,7 +107,7 @@ set_default() (
     target=$1
     mkdir -p "${CONF%/*}" /run || exit 1
     candidate=$(mktemp "${CONF}.XXXXXX") || exit 1
-    previous=$(mktemp /run/openwrt-boot-bc.XXXXXX) || { rm -f "$candidate"; exit 1; }
+    previous=$(mktemp /run/immortalwrt-boot-bc.XXXXXX) || { rm -f "$candidate"; exit 1; }
     old_conf=$(mktemp "${CONF}.backup.XXXXXX") || { rm -f "$candidate" "$previous"; exit 1; }
     had_conf=false
     if [ -e "$CONF" ]; then cp -p "$CONF" "$old_conf" || exit 1; had_conf=true; fi
@@ -130,13 +130,13 @@ set_default() (
 case "${1:-status}" in
     linux|android|--auto-default|--rearm|--trial|attempts)
         mkdir -p /run || exit 1
-        exec 9>/run/openwrt-default-boot.lock
+        exec 9>/run/immortalwrt-default-boot.lock
         flock -n 9 || { echo "boot control busy" >&2; exit 1; } ;;
 esac
 
 # Explicit choices win over the one-shot automatic promotion for this boot.
 case "${1:-status}" in
-    linux|android) : > /run/openwrt-boot-manual ;;
+    linux|android) : > /run/immortalwrt-boot-manual ;;
 esac
 
 case "${1:-status}" in
@@ -150,7 +150,7 @@ case "${1:-status}" in
         echo "$2" > "$d/boot-attempts.tmp" && mv "$d/boot-attempts.tmp" "$d/boot-attempts" && sync
         [ "$(cat "$CONF" 2>/dev/null)" = linux ] && arm_linux || echo "saved; used once Linux is the default boot" ;;
     --auto-default)
-        [ ! -e /run/openwrt-boot-manual ] || exit 0
+        [ ! -e /run/immortalwrt-boot-manual ] || exit 0
         choice=$(cat "$CONF" 2>/dev/null || true)
         case "$choice" in linux) exit 0;; android|'') ;; *) exit 0;; esac
         set_default linux; echo "normal boot reached one minute; default boot: linux" ;;

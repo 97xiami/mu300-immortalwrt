@@ -20,9 +20,9 @@ FILES = ('usr/sbin/unisoc-bluetooth', 'usr/libexec/rpcd/unisoc-bluetooth',
 
 def stage(root, platform, overlay=None, decoder_artifacts=None, decoder_sources=None):
     root = Path(root)
-    overlay = Path(overlay) if overlay else TOP/'openwrt/overlay'
-    if platform not in ('mu300-pcie', 'u30pro-aic-uart'):
-        raise ValueError('Explicit Bluetooth platform required')
+    overlay = Path(overlay) if overlay else TOP/'immortalwrt/overlay'
+    if platform != 'mu300-pcie':
+        raise ValueError('Unsupported Bluetooth platform: '+str(platform)+' (expected mu300-pcie for F50/V50/U30 Air)')
     if decoder_artifacts is None:raise ValueError('Registered Bluetooth decoder artifacts are required')
     decoder_sources=Path(decoder_sources) if decoder_sources else TOP/'tools/ble-decoder'
     runpy.run_path(str(decoder_sources/'build.py'))['check'](decoder_artifacts)
@@ -62,7 +62,7 @@ def stage(root, platform, overlay=None, decoder_artifacts=None, decoder_sources=
     modules = root/'etc/modules.d/90-unisoc-bluetooth'
     modules.parent.mkdir(parents=True, exist_ok=True)
     modules.write_text('btusb\n')
-    # BlueZ's packaged storage path is /etc/bluetooth on OpenWrt. Preserve it and our config.
+    # BlueZ's packaged storage path is /etc/bluetooth on ImmortalWrt. Preserve it and our config.
     keep = root/'lib/upgrade/keep.d/unisoc-bluetooth'
     keep.parent.mkdir(parents=True, exist_ok=True)
     keep.write_text('/etc/unisoc-bluetooth/\n/etc/bluetooth/\n')

@@ -9,10 +9,10 @@
 # There is a second channel of the same kind, and it fails the same way:
 #   spool-5-5 / /dev/slog_nr   the modem's own debug log - what this script has always drained
 #   spool-7-5 / /dev/slog_phy  the physical layer's
-# On the build this was measured on (openwrt-luci v2026.10.28.1, f50) spool-7-5 exists and nothing reads it: it
+# On the build this was measured on (immortalwrt-luci v2026.10.28.1, f50) spool-7-5 exists and nothing reads it: it
 # held 90 864 bytes, and with only slog_nr drained the modem went silent again about 200 s after every boot (AT
 # no final response, data gone) - the mechanism the paragraph above describes, on the channel that was left out.
-# A second F50 (openwrt-luci v2026.11.02.1) had 90 852 bytes waiting there after two hours, with nothing holding
+# A second F50 (immortalwrt-luci v2026.11.02.1) had 90 852 bytes waiting there after two hours, with nothing holding
 # the node open; that one still answered AT, so the stall may need more than a full ring, but draining is free.
 #
 # The driver registers the channels as char devices (see /proc/devices, "spool-<dst>-<channel>") but creates no

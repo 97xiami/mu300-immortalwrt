@@ -1,5 +1,5 @@
 #!/usr/bin/ucode
-// The SD card's partition table, for the card install's update (openwrt/device-install-image.sh): OpenWrt
+// The eMMC partition table: ImmortalWrt
 // has no sgdisk, and the card's root is mounted while it runs, so the kernel is not asked to re-read the
 // table -- a partition added here is written through the whole disk at its offset, and appears as a node
 // at the next boot.  GPT with 512B/4KiB logical blocks; public geometry uses 512-byte sectors; both copies (primary and backup) are rewritten.

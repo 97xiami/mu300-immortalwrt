@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build the shared Tauri portable GUI (the CLI remains OpenWrt-Installer.py)."""
+"""Build the shared Tauri portable GUI (the CLI remains ImmortalWrt-Installer.py)."""
 from pathlib import Path
 import subprocess
 import sys

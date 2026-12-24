@@ -69,7 +69,7 @@ def superblocks(raw):
     uuid = a[108:124].hex()
     # mkfs may leave a partial section at the end of the device. block_count
     # includes it; section alignment applies to the resize delta, not to the
-    # validity of the original filesystem (MU5358 stock has a 256-block tail).
+    # validity of the original filesystem (MU5352 stock has a 256-block tail).
     if not 0 < sections <= 65536 or blocks < sections*512 or blocks > (2**64-1)//4096 or uuid == '0'*32:
         raise ValueError('Invalid F2FS geometry / F2FS 几何无效')
     return dict(blocks=blocks, section_blocks=sections*512, uuid=uuid)
@@ -138,12 +138,7 @@ def candidate(pair, sectors, node, old_size, new_size):
 
 
 def helper_files():
-    from . import host
-    embedded=host.resource('f2fs-online-arm64')
-    if embedded is not None:
-        directory=embedded.parent
-        binary,metadata=embedded,host.resource('online-helper/build.json')
-    elif getattr(sys,'frozen',False):
+    if getattr(sys,'frozen',False):
         directory = Path(sys._MEIPASS)
         binary, metadata = directory/'f2fs-online-arm64', directory/'online-helper/build.json'
     else:
@@ -168,7 +163,7 @@ class OnlineShrink:
         self.a, self.ctx = adapter, adapter.ctx
         self.r = self.ctx.record
         self.directory = self.ctx.directory/'online-shrink'
-        self.remote = '/dev/openwrt-online-'+self.r['id']
+        self.remote = '/dev/immortalwrt-online-'+self.r['id']
         self.tool = self.remote+'/f2fs-online'
 
     def pair(self):
@@ -214,12 +209,12 @@ class OnlineShrink:
         if (any(actual.get(k) != d.get(k) for k in ('cid','slot','profile','boot_id','existing')) or
                 any(actual['storage'].get(k) != d['storage'].get(k) for k in ('NODE','CID','START','SIZE','DISK_SIZE','SOURCE'))):
             raise RecoveryRequired('Device changed since online resize planning / 在线缩容计划后的设备身份或几何已变化')
-        if any(n*512 >= self.r['plan']['openwrt_bytes'] for _,n in actual['gpt']['safe_gaps']):
+        if any(n*512 >= self.r['plan']['immortalwrt_bytes'] for _,n in actual['gpt']['safe_gaps']):
             raise RecoveryRequired('Free-space layout changed; review a new plan before shrinking / 空闲区布局已变化，请重新生成计划，不再按旧计划缩容')
         actual['online_shrink'] = inspect(self.a,actual)
         if not actual['online_shrink']['available']:
             return self.decision(actual['online_shrink']['reason'], before_prepare=True)
-        target = allocation(actual,self.r['plan']['openwrt_bytes'])
+        target = allocation(actual,self.r['plan']['immortalwrt_bytes'])
         if any(target.get(k) != self.r['plan'].get(k) for k in ('new_sectors','target_blocks','gap_start','android_bytes')):
             raise RecoveryRequired('Online resize target changed; review a new plan / 在线缩容目标发生变化，请重新生成计划')
         self.a.backup(d)
@@ -283,12 +278,12 @@ class OnlineShrink:
     def prepare_reclaimed_gap(self, actual):
         """Erase stale headers only inside this transaction's proven F2FS tail.
 
-        GPT-free does not imply blank: growing userdata over an old OpenWrt
+        GPT-free does not imply blank: growing userdata over an old ImmortalWrt
         root and shrinking it again can leave its ext4 signature intact.
         Keep normal untracked-filesystem protection everywhere else.
         """
         j=self.r['online_shrink']; start=j['gap_start']
-        end=start+self.r['plan']['openwrt_bytes']//512
+        end=start+self.r['plan']['immortalwrt_bytes']//512
         if any(actual.get(k)!=self.r['device'].get(k) for k in ('cid','slot','profile')):
             raise RecoveryRequired('Reclaimed range belongs to a different device / 回收区域设备身份不符')
         if not j.get('reclaimed_headers') and any(a<=start and end<=a+n for a,n in actual['gpt']['safe_gaps']):
@@ -400,11 +395,11 @@ class OnlineShrink:
                 raise RecoveryRequired('Android mapping did not adopt the resized partition / Android 未采用缩容后的映射容量')
             actual = self.a.probe(self.r['device']['serial'],'part')
             actual = self.prepare_reclaimed_gap(actual)
-            if not any(start <= j['gap_start'] and start+n >= j['gap_start']+self.r['plan']['openwrt_bytes']//512
+            if not any(start <= j['gap_start'] and start+n >= j['gap_start']+self.r['plan']['immortalwrt_bytes']//512
                        for start,n in actual['gpt']['safe_gaps']):
                 raise RecoveryRequired('Reclaimed space is not free / 缩容回收范围不是可用空闲区')
             j['state']='verified'; self.r['device']=actual; self.r['unsafe']=False
-            self.r['plan'].update(target='GPT unallocated space',two_stage=self.a.kind=='e5',offline=False)
+            self.r['plan'].update(target='GPT unallocated space',two_stage=False,offline=False)
             self.ctx.store.save(self.r)
             self.ctx.log('Online F2FS resize and Android reboot verified; continuing free-space installation',scope='online-shrink')
             self.ctx.boundary()

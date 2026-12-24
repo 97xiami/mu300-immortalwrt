@@ -28,21 +28,9 @@ def capability(adb):
     return value[0]
 
 
-def identity_helper(record, adapter):
-    if adapter.kind == 'e5' and storage.disk_node(record['device']['storage']['NODE']).startswith('sd'):
-        path = adapter.root/'files/e5-ufs-id'
-        data = path.read_bytes()
-        if len(data)<20 or data[:6]!=b'\x7fELF\x02\x01' or struct.unpack_from('<H',data,18)[0]!=183:
-            raise ValueError('Package lacks the Android UFS identity executable / 安装包缺少 Android UFS 身份校验程序')
-        return data
-    return None
-
-
-def verify_image(original, updated, *, container='boot'):
+def verify_image(original, updated):
     """Permit a ramdisk edit, not a different kernel/command line/OS version."""
-    if container not in ('boot','init_boot'):
-        raise ValueError('Unknown Android maintenance container')
-    expected = (8 if container == 'init_boot' else 64) << 20
+    expected = 64 << 20
     if len(original) != expected or len(updated) != len(original):
         raise ValueError('Android maintenance boot size differs')
     for data in (original, updated):
@@ -57,9 +45,7 @@ def verify_image(original, updated, *, container='boot'):
     size = struct.unpack_from('<I', original, 8)[0]
     end = 4096 + ((size + 4095) & ~4095)
     ramdisk = struct.unpack_from('<I', updated, 12)[0]
-    valid_kernel = size == 0 if container == 'init_boot' else size > 0
-    if container == 'init_boot' and struct.unpack_from('<I',original,40)[0] != 4:
-        valid_kernel = False
+    valid_kernel = size > 0
     if a != b or not valid_kernel or not ramdisk or original[4096:end] != updated[4096:end] or end+ramdisk > len(updated)-4096:
         raise ValueError('Android maintenance boot changed outside its ramdisk')
     if original == updated:
@@ -129,12 +115,11 @@ mkdir -p "$base"
 chmod 700 "$base"
 exec >>"$base/setup.log" 2>&1
 @STORAGE@
-@UFS_ENV@
-[ "$(e5_storage_identity @DISK@)" = @CID@ ]
+[ "$(mu300_storage_identity @DISK@)" = @CID@ ]
 [ "$(getprop ro.boot.slot_suffix)" = _@SLOT@ ]
 [ "$(cat /sys/class/block/@NODE@/size)" = @SECTORS@ ]
 @GPT_CHECKS@
-# Copy both native executables before binding either target. They can be the
+# Copy both stock executables before binding either target. They can be the
 # same symlink target; distinct inodes are handled too. Never modify /system.
 cp /system/bin/fsck.f2fs "$base/fsck.f2fs"
 cp /system/bin/resize.f2fs "$base/resize.f2fs"
@@ -156,7 +141,7 @@ set -eu
 base=@BASE@
 [ "$(getprop ro.boot.slot_suffix)" = _@SLOT@ ]
 # Preserve the actual pre-mount result across the return to original Android.
-dir=/data/local/tmp/openwrt-@OPERATION@-@ID@-android-growth
+dir=/data/local/tmp/immortalwrt-@OPERATION@-@ID@-android-growth
 mkdir -p "$dir"
 chmod 700 "$dir"
 for file in setup.log worker.log result; do
@@ -178,10 +163,10 @@ setprop sys.powerctl reboot
 '''
 
 
-def scripts(record, adapter, volume, android_sha, *, operation='uninstall', container='boot'):
+def scripts(record, adapter, volume, android_sha, *, operation='uninstall'):
     if operation not in ('uninstall','expand'): raise ValueError('Unknown Android growth operation')
     slot = record['device']['slot'].removeprefix('_')
-    if slot not in ('a','b') or container not in ('boot','init_boot'):
+    if slot not in ('a','b'):
         raise ValueError('Invalid Android maintenance target')
     other = 'b' if slot == 'a' else 'a'
     identity = record['id']
@@ -208,34 +193,30 @@ def scripts(record, adapter, volume, android_sha, *, operation='uninstall', cont
         checks.append('[ "$(dd if=/dev/block/'+disk+' bs=512 skip='+str(offset)+' count='+str(count)+
                       ' 2>/dev/null | sha256sum | cut -d\' \''+' -f1)" = '+meta['checksums'][name]+' ]')
     library = storage.library(adapter.root)
-    identity_function = 'mu300_storage_identity' if adapter.kind == 'mu300' else 'e5_storage_identity'
-    values = {'BASE':'/dev/openwrt-grow-'+identity, 'NODE':node, 'DISK':disk,
-              'ID':identity, 'OPERATION':operation, 'MAPPING':proof.get('mapping_kind','dm'), 'SLOT':slot, 'BOOT_PART':container+'_'+slot, 'OTHER':other, 'TARGET':str(target),
+    values = {'BASE':'/dev/immortalwrt-grow-'+identity, 'NODE':node, 'DISK':disk,
+              'ID':identity, 'OPERATION':operation, 'MAPPING':proof.get('mapping_kind','dm'), 'SLOT':slot, 'BOOT_PART':'boot_'+slot, 'OTHER':other, 'TARGET':str(target),
               'SECTORS':str(target//512), 'BEFORE':str(before), 'MINIMUM':str(target-(4 << 20)),
               'UUID':uuid, 'CID':record['device']['cid'], 'ANDROID_SHA':android_sha,
               'FSCK_SHA':fsck_sha, 'RESIZE_SHA':proof['resizer_sha256'],
               'GPT_CHECKS':'\n'.join(checks),
-              'STORAGE':library, 'UFS_ENV':'export E5_UFS_ID_HELPER="$2"' if identity_helper(record,adapter) else ':'}
+              'STORAGE':library}
     def render(source):
         for key, value in values.items():
             source = source.replace('@'+key+'@', value)
         if re.search(r'@[A-Z_]+@', source):
             raise ValueError('Unexpanded Android growth template')
-        return source.replace('e5_storage_identity', identity_function).encode()
-    prefix = 'openwrt-grow-'+identity
-    helper = identity_helper(record,adapter)
-    rc = ('on post-fs\n    setprop sys.openwrt.growth '+identity+'\n'+
+        return source.encode()
+    prefix = 'immortalwrt-grow-'+identity
+    rc = ('on post-fs\n    setprop sys.immortalwrt.growth '+identity+'\n'+
           '    exec u:r:magisk:s0 root root -- /system/bin/sh ${MAGISKTMP}/'+prefix+
-          '-setup.sh ${MAGISKTMP}/'+prefix+'-wrapper.sh'+(' ${MAGISKTMP}/'+prefix+'-ufs-id' if helper else '')+'\n\non post-fs-data\n'+
+          '-setup.sh ${MAGISKTMP}/'+prefix+'-wrapper.sh\n\non post-fs-data\n'+
           '    exec u:r:magisk:s0 root root -- /system/bin/sh ${MAGISKTMP}/'+prefix+'-finish.sh\n')
     files = {prefix+'.rc':rc.encode(), prefix+'-setup.sh':render(SETUP),
             prefix+'-wrapper.sh':render(WRAPPER), prefix+'-finish.sh':render(FINISH)}
-    if helper:
-        files[prefix+'-ufs-id'] = helper
     return files
 
 
-def prepare_image(adb, ctx, remote, local, source, files, tool_sha, *, container='boot'):
+def prepare_image(adb, ctx, remote, local, source, files, tool_sha):
     """Only ordinary staging files are written; this never arms or boots it."""
     adb.shell('umask 077; mkdir -p '+remote+'; chmod 700 '+remote+'; chown 2000:2000 '+remote, root=True)
     for name, content in files.items():
@@ -256,7 +237,7 @@ def prepare_image(adb, ctx, remote, local, source, files, tool_sha, *, container
     output = local/'maintenance.img'
     pull_binary(adb.call,adb.shell,'cat '+remote+'/maintenance.img',output,expected_size=source.stat().st_size)
     updated = output.read_bytes()
-    verify_image(source.read_bytes(), updated,container=container)
+    verify_image(source.read_bytes(), updated)
     return updated
 
 
@@ -268,18 +249,11 @@ def stage(worker, device, volume, *, operation='uninstall'):
         raise RecoveryRequired('Android growth requires the verified restored partition layout')
     tool_sha = capability(adb)
     slot = device['slot'].removeprefix('_')
-    remote = '/data/local/tmp/openwrt-'+operation+'-'+record['id']+'-android-growth'
+    remote = '/data/local/tmp/immortalwrt-'+operation+'-'+record['id']+'-android-growth'
     local = ctx.directory/operation/'android-growth'
     local.mkdir(parents=True, exist_ok=True)
-    container = 'init_boot' if getattr(worker.adapter,'package',{}).get('profile') in ('u30pro','f50pro') else 'boot'
-    boot_path = '/dev/block/by-name/'+container+'_'+slot
-    boot_bytes = (8 if container == 'init_boot' else 64) << 20
-    if container == 'init_boot':
-        header=adb.read('dd if=/dev/block/by-name/boot_'+slot+' bs=4096 count=1 2>/dev/null')
-        if len(header) != 4096 or header[:8] != b'ANDROID!' or struct.unpack_from('<I',header,40)[0] != 4 or struct.unpack_from('<I',header,12)[0]:
-            raise RecoveryRequired('Android boot does not use the expected split ramdisk / Android 启动布局不是预期的独立 ramdisk')
-        if adb.shell('blockdev --getsize64 '+boot_path,root=True).strip() != str(boot_bytes):
-            raise RecoveryRequired('Android init_boot capacity differs / Android init_boot 容量不符')
+    boot_path = '/dev/block/by-name/boot_'+slot
+    boot_bytes = 64 << 20
     source = local/'android.img'
     pull_binary(adb.call,adb.shell,'dd if='+boot_path+' bs=1048576 count='+str(boot_bytes >> 20)+' 2>/dev/null',source,expected_size=boot_bytes)
     boot = source.read_bytes()
@@ -287,12 +261,12 @@ def stage(worker, device, volume, *, operation='uninstall'):
     # Keep the current working Android image, independently of any earlier
     # pre-reset backup. Only its ramdisk changes temporarily; the stock kernel
     # and the actual Android slot (including logical system/vendor) are kept.
-    files = scripts(record, worker.adapter, volume, android_sha, operation=operation,container=container)
-    updated = prepare_image(adb,ctx,remote,local,source,files,tool_sha,container=container)
+    files = scripts(record, worker.adapter, volume, android_sha, operation=operation)
+    updated = prepare_image(adb,ctx,remote,local,source,files,tool_sha)
     patched = local/'maintenance.img'; patched.write_bytes(updated)
     patched_sha = sha(patched)
     record.update({operation+'_android_growth_sha256':patched_sha,
-                   operation+'_android_growth_container':container,
+                   operation+'_android_growth_container':'boot',
                    operation+'_android_growth_source_sha256':android_sha,
                    operation+'_android_growth_attempted':True,
                    operation+'_growth_pending':True,
@@ -324,7 +298,7 @@ def stage(worker, device, volume, *, operation='uninstall'):
 
 
 def report(worker, *, operation='uninstall'):
-    remote = '/data/local/tmp/openwrt-'+operation+'-'+worker.r['id']+'-android-growth'
+    remote = '/data/local/tmp/immortalwrt-'+operation+'-'+worker.r['id']+'-android-growth'
     text = worker.adapter.adb.shell('for f in result setup.log worker.log; do '
                                    '[ ! -f '+remote+'/$f ] || tail -c 12000 '+remote+'/$f; done', root=True)
     worker.ctx.log(text, scope='android-growth')
@@ -339,16 +313,15 @@ def restore(worker, device, *, operation='uninstall'):
     expected = record.get(operation+'_android_growth_source_sha256')
     patched = record.get(operation+'_android_growth_sha256')
     source = ctx.directory/operation/'android-growth/android.img'
-    container = record.get(operation+'_android_growth_container','boot')
-    if container not in ('boot','init_boot'):
-        raise RecoveryRequired('Unknown Android growth recovery container')
+    if record.get(operation+'_android_growth_container','boot') != 'boot':
+        raise RecoveryRequired('Unsupported Android growth recovery container / 仅支持 boot 启动容器')
     if (not re.fullmatch('[a-f0-9]{64}',expected or '') or
             not re.fullmatch('[a-f0-9]{64}',patched or '') or
-            not source.is_file() or source.stat().st_size != (8 if container == 'init_boot' else 64) << 20 or sha(source) != expected):
+            not source.is_file() or source.stat().st_size != 64 << 20 or sha(source) != expected):
         raise RecoveryRequired('Android growth boot backup is damaged / Android 扩容启动备份损坏，请保留备份')
     if device['slot'] != record['device']['slot'] or worker.layout_state() != 'after':
         raise RecoveryRequired('Android growth recovery identity/layout changed')
-    slot = device['slot'].removeprefix('_'); target='/dev/block/by-name/'+container+'_'+slot
+    slot = device['slot'].removeprefix('_'); target='/dev/block/by-name/boot_'+slot
     current = adb.shell('sha256sum '+target,root=True).split()[0]
     if current == expected:
         # ADB may have disconnected after the device-side commit. Exact boot
@@ -357,10 +330,10 @@ def restore(worker, device, *, operation='uninstall'):
         if entry:
             entry.update(state='done',result='original Android restored by readback')
             record['unsafe']=False;ctx.store.save(record)
-        return adb.shell('getprop sys.openwrt.growth',root=True).strip() == record['id']
+        return adb.shell('getprop sys.immortalwrt.growth',root=True).strip() == record['id']
     if current != patched:
         raise RecoveryRequired('Android growth boot is neither the backup nor our maintenance image / Android 启动镜像与扩容备份不符，不会覆盖')
-    remote='/data/local/tmp/openwrt-'+operation+'-'+record['id']+'-growth-restore'
+    remote='/data/local/tmp/immortalwrt-'+operation+'-'+record['id']+'-growth-restore'
     adb.shell('umask 077; mkdir -p '+remote+'; chown 2000:2000 '+remote+'; chmod 700 '+remote,root=True)
     push_chunks(adb.call,lambda s:adb.shell(s,root=True),source,remote+'/android.img',ctx)
     script=('set -eu; set -o pipefail; [ "$(getprop ro.boot.slot_suffix)" = _'+slot+' ]; '+
@@ -381,11 +354,11 @@ def cleanup(worker, *, operation='uninstall'):
     if not record.get(operation+'_android_growth_attempted'):
         return
     report(worker, operation=operation)
-    prefix='openwrt-grow-'+record['id']
-    remote='/data/local/tmp/openwrt-'+operation+'-'+record['id']+'-android-growth'
+    prefix='immortalwrt-grow-'+record['id']
+    remote='/data/local/tmp/immortalwrt-'+operation+'-'+record['id']+'-android-growth'
     names=['android.img','maintenance.img','kernel','ramdisk.cpio','header','dtb',
            'kernel_dtb','extra','second','recovery_dtbo','result','setup.log','worker.log',
-           prefix+'.rc',prefix+'-setup.sh',prefix+'-wrapper.sh',prefix+'-finish.sh',prefix+'-ufs-id']
-    restore_dir='/data/local/tmp/openwrt-'+operation+'-'+record['id']+'-growth-restore'
+           prefix+'.rc',prefix+'-setup.sh',prefix+'-wrapper.sh',prefix+'-finish.sh']
+    restore_dir='/data/local/tmp/immortalwrt-'+operation+'-'+record['id']+'-growth-restore'
     worker.adapter.adb.shell('rm -f '+' '.join(remote+'/'+name for name in names)+' '+
                              restore_dir+'/android.img; rmdir '+remote+' '+restore_dir+' 2>/dev/null || true',root=True)

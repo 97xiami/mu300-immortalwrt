@@ -19,9 +19,9 @@ WAITING = {'waiting_device', 'waiting_user'}
 
 
 def app_directory():
-    if sys.platform == 'darwin':
-        return Path.home() / 'Library/Application Support/OpenWrt-Installer'
-    return Path(os.environ.get('LOCALAPPDATA', Path.home() / '.local/share')) / 'OpenWrt-Installer'
+    if sys.platform == 'win32':
+        return Path(os.environ.get('LOCALAPPDATA', str(Path.home()))) / 'ImmortalWrt-Installer'
+    return Path(os.environ.get('XDG_DATA_HOME', str(Path.home()/'.local/share'))) / 'ImmortalWrt-Installer'
 
 
 def atomic_json(path, value):
@@ -147,10 +147,6 @@ class Store:
 
 class RecoveryRequired(RuntimeError):
     pass
-
-
-class NVConfirmationRequired(Exception):
-    """An automatic checkpoint awaiting explicit consent, not a failed write."""
 
 
 class Cancelled(Exception):

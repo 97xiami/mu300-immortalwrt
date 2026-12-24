@@ -15,10 +15,6 @@ export function DialogContent({children, className, closeLabel, ...props}:
     <Primitive.Content className={cn('dialog-content', className)}
       onOpenAutoFocus={event => {
         previousFocus.current = document.activeElement as HTMLElement;
-        if (/Android/i.test(navigator.userAgent)) {
-          event.preventDefault();
-          requestAnimationFrame(() => Array.from(document.querySelectorAll<HTMLElement>('[role="dialog"][data-state="open"]')).at(-1)?.focus({preventScroll:true}));
-        }
       }}
       onCloseAutoFocus={event => {
         event.preventDefault();

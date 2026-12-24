@@ -1,26 +1,15 @@
-"""Shared installed-boot recognition and misc trial selection for both families."""
+"""MU300 installed-boot recognition and misc trial selection."""
 import hashlib
 import struct
 import zlib
 
 
-def inspect_native_package(root, android):
-    import json
-    import importlib.util
-    from pathlib import Path
-    root = Path(root)
-    manifest = root/'desktop/manifest.json'
-    if not manifest.is_file() or json.loads(manifest.read_text(encoding='utf-8')).get('platform') != 'u30pro':
-        return
-    spec = importlib.util.spec_from_file_location('native_trial_codec', root/'desktop/boot-runtime.py')
-    codec = importlib.util.module_from_spec(spec); spec.loader.exec_module(codec)
-    codec.native_inspect_route(android.read, android.shell, android.linux)
-
-
-def inspect_linux_boot(read, size, family, slot, *, allow_uninstall=False):
-    if family not in ('e5','mu300') or slot not in ('a','b'):
+def inspect_linux_boot(read, size, family, slot):
+    if family != 'mu300':
+        raise ValueError('Unsupported boot family / 不支持的启动镜像机型系列: '+str(family))
+    if slot not in ('a','b'):
         raise ValueError('Unsupported boot family or slot')
-    limit=(56 if family=='e5' else 48)<<20
+    limit=48<<20
     if type(size) is not int or size < limit or size % 512:
         raise ValueError('Invalid boot partition size / 启动分区大小无效')
     header=read(f'dd if=/dev/block/by-name/boot_{slot} bs=512 count=8 2>/dev/null')
@@ -37,14 +26,11 @@ def inspect_linux_boot(read, size, family, slot, *, allow_uninstall=False):
         raise ValueError('Invalid installed boot command line / 已安装启动参数无效')
     try:command=raw.split(b'\0',1)[0].decode('ascii').split()
     except UnicodeDecodeError:raise ValueError('Invalid installed boot command line / 已安装启动参数无效') from None
-    recognized='e5.part_v=2' in command if family=='e5' else 'loglevel=5' in command and not any(item.startswith('e5.') for item in command)
+    recognized='loglevel=5' in command and not any(item.startswith('e5.') for item in command)
     if not recognized:
         raise ValueError('No recognized '+family+' Linux boot in slot '+slot+' / 目标槽未识别到相应机型系列的 Linux 启动镜像')
-    if any(item.startswith('e5.part_prepare=') for item in command):
-        raise ValueError('Partition preparation is pending; resume the saved installation / 分区准备尚未完成，请从保存记录续装')
-    maintenance = 'openwrt.uninstall=1' in command
-    if maintenance and not allow_uninstall:
-        raise ValueError('Uninstall is pending; resume its saved record instead of booting OpenWrt / 卸载尚未完成，请从保存记录继续，不要临时启动 OpenWrt')
+    if 'immortalwrt.uninstall=1' in command:
+        raise ValueError('Uninstall is pending; resume its saved record instead of booting ImmortalWrt / 卸载尚未完成，请从保存记录继续，不要临时启动 ImmortalWrt')
     end=4096+((kernel+4095)//4096)*4096+((ramdisk+4095)//4096)*4096
     footer=tail[-64:]
     if footer[:4]!=b'AVBf':
@@ -52,13 +38,7 @@ def inspect_linux_boot(read, size, family, slot, *, allow_uninstall=False):
     original,offset,length=struct.unpack_from('>QQQ',footer,12)
     if original!=end or offset!=end or not length or offset+length>limit or offset+length>size-64:
         raise ValueError('Installed boot payload bounds are invalid / 已安装启动镜像范围无效')
-    result = {'header_version':version,'kernel_bytes':kernel,'ramdisk_bytes':ramdisk,'header_sha256':hashlib.sha256(header).hexdigest()}
-    if maintenance:result['maintenance'] = True
-    return result
-
-
-def inspect_e5_boot(read,size):
-    return inspect_linux_boot(read,size,'e5','b')
+    return {'header_version':version,'kernel_bytes':kernel,'ramdisk_bytes':ramdisk,'header_sha256':hashlib.sha256(header).hexdigest()}
 
 
 def trial_control(before,slot):
@@ -87,7 +67,6 @@ def boot_installed_mu300(api,android,root,*,repair=None):
     installed = None
     if repair is None:
         installed=inspect_linux_boot(android.read,int(android.shell('blockdev --getsize64 '+target).strip()),'mu300',android.linux)
-        inspect_native_package(root, android)
     current=android.read('dd if=/dev/block/by-name/boot_'+android.slot+' bs=512 count=8 2>/dev/null')
     if len(current)!=4096 or current[:8]!=b'ANDROID!':
         raise ValueError('Current Android boot header is incomplete / 当前 Android 启动镜像头不完整')
@@ -103,7 +82,6 @@ def boot_installed_mu300(api,android,root,*,repair=None):
     if repair is not None:
         repair()
         installed=inspect_linux_boot(android.read,int(android.shell('blockdev --getsize64 '+target).strip()),'mu300',android.linux)
-        inspect_native_package(root, android)
     if hashlib.sha256(current).hexdigest()==installed['header_sha256']:
         raise ValueError('Opposite slot has the same Android boot header; no distinct Linux boot identified / 另一槽与当前 Android 启动镜像头相同，未识别到独立 Linux 镜像')
     android.put(wanted,'misc-trial.bin')
@@ -111,8 +89,8 @@ def boot_installed_mu300(api,android,root,*,repair=None):
     body='''set -o pipefail
 [ "$(getprop ro.boot.slot_suffix)" = "_'''+android.slot+'''" ]
 umask 077
-mkdir -p /data/adb/openwrt-boot-control
-backup=$(mktemp /data/adb/openwrt-boot-control/before.XXXXXX)
+mkdir -p /data/adb/immortalwrt-boot-control
+backup=$(mktemp /data/adb/immortalwrt-boot-control/before.XXXXXX)
 dd if=/dev/block/by-name/misc of="$backup" bs=1 skip=2048 count=32
 [ "$(sha256sum "$backup" | cut -d ' ' -f1)" = '''+expected+''' ]
 [ "$(stat -c %s "$P/misc-trial.bin")" = 32 ]
@@ -131,22 +109,5 @@ fi
     if observer:observer.action('misc-trial',lambda:android.run(body))
     else:android.run(body)
     android.reboot()
-    return api['Outcome']('success','OpenWrt trial selected; only misc changed / 已选择临时启动 OpenWrt，仅修改 misc。',
+    return api['Outcome']('success','ImmortalWrt trial selected; only misc changed / 已选择临时启动 ImmortalWrt，仅修改 misc。',
                           'Device is restarting; default-boot settings are unchanged / 设备正在重启，原默认启动设置保持不变。')
-
-
-def boot_installed_e5(api, read, *, repair=None):
-    """Shared CLI/GUI trial selection, independent of the current package hash."""
-    api['steps'](2)
-    api['find_adb']()
-    api['android_checks']()
-    _, slot = api['current_slots']()
-    if repair is None:
-        inspect_linux_boot(read,api['device_size']('/dev/block/by-name/boot_' + slot),'e5',slot)
-    api['bootchain']('check')
-    if repair is not None:
-        repair()
-        inspect_linux_boot(read,api['device_size']('/dev/block/by-name/boot_' + slot),'e5',slot)
-    api['arm_slot_b']()
-    api['say']('正在临时启动 OpenWrt（未更改默认设置）/ booting OpenWrt without changing defaults')
-    api['adb']('reboot')

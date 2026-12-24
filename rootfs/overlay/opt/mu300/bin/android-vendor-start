@@ -23,7 +23,7 @@ mkdir -p /dev/socket /dev/block/by-name /var/log
 if [ ! -S /dev/socket/logdw ]; then
     /opt/mu300/bin/logdw /dev/socket/logdw >> /var/log/android-logcat.txt 2>&1 &
 fi
-# bind the read-only Android property area instead of copying it: it is ~85 MiB (RAM on tmpfs) and OpenWrt's /dev
+# bind the read-only Android property area instead of copying it: it is ~85 MiB (RAM on tmpfs) and ImmortalWrt's /dev
 # is a 512 KiB tmpfs, where the copy silently ends up as empty files and modem_control never boots the modem
 if ! [ -s /dev/__properties__/property_info ]; then
     rm -rf /dev/__properties__ 2>/dev/null || true
@@ -72,7 +72,7 @@ if [ -x /opt/mu300/bin/mu300-modem-coldboot ]; then
     modem_exe=$(/opt/mu300/bin/mu300-modem-coldboot "$A" /run/mu300-cmdline.android) || exit 5
 fi
 # sprd_modem_loader only accepts a task whose comm is exactly "modem_control": exec it directly
-# OpenWrt's procd preloads /lib/libsetlbf.so into services; the bionic linker in the chroot cannot load it
+# ImmortalWrt's procd preloads /lib/libsetlbf.so into services; the bionic linker in the chroot cannot load it
 unset LD_PRELOAD
 export LD_LIBRARY_PATH=/apex/com.android.runtime/lib64/bionic:/system/lib64:/vendor/lib64
 mark vendor-chroot-ready

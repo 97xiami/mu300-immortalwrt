@@ -8,7 +8,7 @@ TOP = Path(__file__).resolve().parents[1]
 
 def stage(root, overlay=None):
     root = Path(root)
-    overlay = Path(overlay) if overlay else TOP / 'openwrt/overlay'
+    overlay = Path(overlay) if overlay else TOP / 'immortalwrt/overlay'
     path = root / 'etc/init.d/sysntpd'
     text = path.read_text()
     edits = {

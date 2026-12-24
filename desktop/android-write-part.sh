@@ -18,7 +18,7 @@ for m in /proc/[0-9]*/mountinfo; do
     [ -r "$m" ] || continue
     awk -v n="$identity" '$3==n {yes=1} END {exit !yes}' "$m" && { echo 'root partition is mounted'; exit 1; }
 done
-image=$T/openwrt.ext4.new
+image=$T/immortalwrt.ext4.new
 [ "$(sha256sum "$image" | cut -d' ' -f1)" = "$expected_sha" ]
 size=$(stat -c %s "$image")
 [ "$size" -gt 0 ] && [ "$size" -le "$((expected_sectors*512))" ]

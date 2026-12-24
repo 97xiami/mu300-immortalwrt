@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Run a command on the MU300 over SSH with password auth (no sshpass needed).
-usage: MU300_PASS=ubuntu mu300-ssh.py 'command'   (MU300_HOST: ubuntu@192.168.77.1; a U30 Air is ubuntu@192.168.77.1)"""
+usage: MU300_PASS=root mu300-ssh.py 'command'   (MU300_HOST: root@192.168.77.1; a U30 Air is root@192.168.78.1)"""
 import os, pty, select, sys, time
-host = os.environ.get('MU300_HOST', 'ubuntu@192.168.77.1')
-pw = os.environ.get('MU300_PASS', 'ubuntu').encode()
+host = os.environ.get('MU300_HOST', 'root@192.168.77.1')
+pw = os.environ.get('MU300_PASS', 'root').encode()
 cmd = ['ssh', '-o', 'StrictHostKeyChecking=no', '-o', 'UserKnownHostsFile=/dev/null', '-o', 'LogLevel=ERROR',
        '-o', 'PubkeyAuthentication=no', host, ' '.join(sys.argv[1:]) + '; sleep 1']
 pid, fd = pty.fork()

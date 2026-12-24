@@ -89,9 +89,9 @@ echo 1 > /proc/sys/kernel/sysrq
  persist; reboot -f; sleep 10; echo b > /proc/sysrq-trigger) &
 
 # Which device this is. The ZTE U30 Air is the F50's board with a battery: ZTE's SQC charger stack, USB-PD, LEDs.
-# It runs the same kernel with its own build of a few modules (linux-modules/u30air/, see kernel/build-u30air.sh)
-# and its own load order; without them the charger manager never probes and USB stays down. The installer names
-# the device in /etc/mu300-device. Hardware takes priority: an old installation
+# The 6.18 kernel ships one module set for F50, V50 and U30 Air; init still accepts a per-device load order
+# (/etc/module-order-$DEVICE) and per-device modules (linux-modules/$DEVICE/) when an image provides them.
+# The installer names the device in /etc/mu300-device. Hardware takes priority: an old installation
 # may have labelled a V50 as f50, and updates retain that device ramdisk segment.
 if [ -d /proc/device-tree/charger_policy_service ]; then
     DEVICE=u30air
@@ -318,7 +318,7 @@ setup_usb_gadget() {
     persist
 
     # The functions register their netdevs as they are bound, configuration by configuration, so RNDIS would take
-    # usb0 - the name lan-start and the OpenWrt bridge expect for the CDC link. Name them by function instead.
+    # usb0 - the name lan-start and the ImmortalWrt bridge expect for the CDC link. Name them by function instead.
     if [ -n "$rndis" ]; then
         r=$(cat "$g/functions/rndis.rn0/ifname" 2>/dev/null)
         c=
@@ -339,7 +339,7 @@ setup_usb_gadget() {
         early_host_mac=$MAC:04
     fi
     ifconfig "$early_net" up
-    # Windows requests DHCP as soon as NCM enumerates, before OpenWrt starts
+    # Windows requests DHCP as soon as NCM enumerates, before ImmortalWrt starts
     # dnsmasq. Serve the final LAN address immediately and keep the same host
     # lease across switch_root. The post-rootfs rebind renews this same lease.
     if [ -e "/sys/class/net/$early_net" ]; then
@@ -380,7 +380,7 @@ esac
 has_init() { [ -x "$1/lib/systemd/systemd" ] || [ -x "$1/sbin/init" ]; }
 pick_root() {
     want=$(cat /disk/.mu300/boot-os 2>/dev/null)
-    for os in $want ubuntu openwrt; do
+    for os in $want ubuntu immortalwrt; do
         [ -d "/disk/$os" ] && has_init "/disk/$os" && { echo "/disk/$os"; return; }
         # legacy layout: Ubuntu in the filesystem root
         [ "$os" = ubuntu ] && [ -x /disk/lib/systemd/systemd ] && { echo /disk; return; }
@@ -410,7 +410,7 @@ read_usb_boot_policy() {
     read_usb_boot_role
     [ "${MU300_USB_EARLY_HOST:-}" != 1 ] || return 0
     [ -z "${MU300_USBNET:-}" ] || return 0
-    for p in /disk/openwrt/etc/unisoc-modem/usb-boot.conf \
+    for p in /disk/immortalwrt/etc/unisoc-modem/usb-boot.conf \
              /disk/etc/unisoc-modem/usb-boot.conf; do
         [ -r "$p" ] || continue
         mode=$(sed -n 's/^mode=//p' "$p" | head -n1)
@@ -552,7 +552,7 @@ fi
 mkdir -p /newroot
 # busybox mount only sets up a loop for regular files; for a block device the loop options would
 # be handed to ext4 (EINVAL), so attach the loop explicitly and verify its offset
-# The ext4 area holds one or more systems: /ubuntu, /openwrt (selected by /.mu300/boot-os), or a single
+# The ext4 area holds one or more systems: /ubuntu, /immortalwrt (selected by /.mu300/boot-os), or a single
 # Ubuntu directly in its root (first installs). Pick one and remember how to start it.
 if [ "$root_mounted" = 0 ] && [ "$internal_root" = 1 ] && root_region_valid "$ROOT_OFFSET"; then
     rootloop=$(losetup -f 2>/run/rootmount.err)

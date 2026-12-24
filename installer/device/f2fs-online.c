@@ -192,10 +192,10 @@ static int worker_command(int argc, char **argv)
     uint64_t expected, target, tail, disk_bytes;
     if (parse_count(argv[4], &expected) || parse_count(argv[5], &target) ||
         parse_count(argv[7], &tail) || parse_count(argv[8], &disk_bytes) ||
-        strlen(argv[9]) != 32 || strncmp(argv[10], "/dev/openwrt-online-", 20)) {
+        strlen(argv[9]) != 32 || strncmp(argv[10], "/dev/immortalwrt-online-", 24)) {
         errno = EINVAL; return failure("worker-values");
     }
-    int lock = open("/dev/openwrt-f2fs-online.lock", O_CREAT | O_RDWR | O_NOFOLLOW, 0600);
+    int lock = open("/dev/immortalwrt-f2fs-online.lock", O_CREAT | O_RDWR | O_NOFOLLOW, 0600);
     if (lock < 0 || flock(lock, LOCK_EX | LOCK_NB)) return failure("worker-lock");
     if (chdir(argv[10])) return failure("worker-directory");
     struct image old_first = load_image("old-first"), old_last = load_image("old-last"),
@@ -268,7 +268,7 @@ static int worker_command(int argc, char **argv)
 int main(int argc, char **argv)
 {
     if (argc == 2 && !strcmp(argv[1], "lock-status")) {
-        int fd = open("/dev/openwrt-f2fs-online.lock", O_CREAT | O_RDWR | O_NOFOLLOW, 0600);
+        int fd = open("/dev/immortalwrt-f2fs-online.lock", O_CREAT | O_RDWR | O_NOFOLLOW, 0600);
         if (fd < 0) return failure("worker-lock-status");
         puts(flock(fd, LOCK_EX | LOCK_NB) ? "busy=1" : "busy=0");
         close(fd); return 0;

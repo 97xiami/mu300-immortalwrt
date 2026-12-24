@@ -74,7 +74,7 @@ cfg() { uci -q get "system.mu300_leds.$1" 2>/dev/null; }
 if [ "$DEVICE" = u30air ] && [ "${1:-}" != siren ] && [ "${1:-}" != boot-worker ]; then
     mkdir -p "$STATE" || exit 0
     exec 9>"$STATE/.lock"
-    # OpenWrt ash can select its BusyBox applet before PATH. That applet lacks
+    # ImmortalWrt ash can select its BusyBox applet before PATH. That applet lacks
     # -w; use the already-packaged util-linux executable for a bounded wait.
     lock_tool=/usr/bin/flock
     [ ! -e /etc/openwrt_release ] || lock_tool=/usr/bin/util-linux-flock

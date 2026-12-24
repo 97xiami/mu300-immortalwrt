@@ -21,8 +21,7 @@
 #   BOOTCHAIN-FAILED: <reason>             exit 1: the Linux slot holds what it held before (restored and verified);
 #                                          exit 2: it could not be restored - the backup is in BACKUP_DIR
 #
-# MU300_LIB=1 defines the functions and runs nothing (tests/test_bootchain.py, android/magisk/installer). The copy in
-# android/magisk/mu300-linux-switch/bootchain.sh must stay identical (tests/test_bootchain.py).
+# MU300_LIB=1 defines the functions and runs nothing.
 
 # the chain LK and the SPL load per slot - and nothing else, whatever a caller passes
 BOOTCHAIN_PARTS='uboot sml teecfg trustos vbmeta'

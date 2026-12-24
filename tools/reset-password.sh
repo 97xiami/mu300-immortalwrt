@@ -1,13 +1,12 @@
 #!/bin/sh
-# Set a new Linux password without booting Linux. Run on a macOS/Linux host with the device in rooted Android
-# (adb + su); it mounts the Linux filesystem from Android and rewrites the password hash in /etc/shadow.
+# Set a new ImmortalWrt root password without booting Linux. Run on a Linux host with the device in rooted
+# Android (adb + su); it mounts the Linux filesystem from Android and rewrites the password hash in /etc/shadow.
 #
-#   tools/reset-password.sh [ubuntu|openwrt|both]      (default: both)
+#   tools/reset-password.sh
 #
 # Forgot the password and Linux boots by default? Unplug the device about ten seconds after it powers on and plug
 # it back in: the bootloader sees an unfinished boot and falls back to Android, then run this.
 set -eu
-WHICH=${1:-both}
 TOP=$(cd "$(dirname "$0")/.." && pwd)
 T=/data/local/tmp
 
@@ -15,7 +14,6 @@ say() { printf '\n==> %s\n' "$*"; }
 die() { printf '\nERROR: %s\n' "$*" >&2; exit 1; }
 su_do() { adb shell "su -c '$1'" </dev/null | tr -d '\r'; }
 
-case $WHICH in ubuntu|openwrt|both) ;; *) die "usage: $0 [ubuntu|openwrt|both]" ;; esac
 command -v adb >/dev/null || die "adb not found"
 command -v python3 >/dev/null || die "python3 not found"
 . "$TOP/tools/linux-mode.sh"
@@ -23,7 +21,7 @@ require_android
 [ "$(su_do 'id -u')" = 0 ] || die "su does not work on the device"
 
 say "Looking for the Linux filesystem"
-# the same search install.sh does; all byte arithmetic happens here, not in Android's 32-bit shell
+# the same search boot/init does; all byte arithmetic happens here, not in Android's 32-bit shell
 set -- $(su_do 'e=0; for p in /sys/block/mmcblk0/mmcblk0p*; do x=$(( $(cat $p/start) + $(cat $p/size) )); [ $x -gt $e ] && e=$x; done; echo $e $(cat /sys/block/mmcblk0/size)')
 [ $# -eq 2 ] || die "could not read the partition table from the device"
 disk=$2
@@ -48,24 +46,19 @@ echo "$out" | grep -q MOUNTED || die "could not mount the Linux filesystem ($out
 # always unmount again, also when something below fails
 trap 'su_do "sync; sh '"$T"'/android-mount-mu300root.sh -u '"$T"'/mu300root" >/dev/null 2>&1 || true' EXIT
 
-systems=$WHICH
-[ "$WHICH" = both ] && systems="ubuntu openwrt"
-found=
-for os in $systems; do
-    [ "$(su_do "[ -f $T/mu300root/$os/etc/shadow ] && echo y")" = y ] && found="$found $os"
-done
-[ -n "$found" ] || die "no installed system found on the Linux filesystem"
-echo " systems:$found"
+os=immortalwrt
+[ "$(su_do "[ -f $T/mu300root/$os/etc/shadow ] && echo y")" = y ] || die "no installed ImmortalWrt system found on the Linux filesystem"
+echo " system: $os"
 
-printf 'New password for "ubuntu" (Ubuntu) and "root" (OpenWrt): '
+printf 'New password for "root" (ImmortalWrt): '
 [ -t 0 ] && stty -echo; read -r pw1; printf '\nRepeat: '; read -r pw2; [ -t 0 ] && stty echo; echo
 [ "$pw1" = "$pw2" ] && [ ${#pw1} -ge 6 ] || die "passwords differ or are shorter than 6 characters"
 HASH=$(printf '%s\n' "$pw1" | python3 "$TOP/tools/sha512crypt.py")
 case $HASH in \$6\$*) ;; *) die "could not build the password hash" ;; esac
 
-for os in $found; do
-    case $os in ubuntu) user=ubuntu ;; openwrt) user=root ;; esac
-    # the hash contains $ and /, which the device shell would expand inside su -c: edit the file on this computer
+user=root
+# the hash contains $ and /, which the device shell would expand inside su -c: edit the file on this computer
+
     tmp=$(mktemp)
     adb shell "su -c 'cat $T/mu300root/$os/etc/shadow > /data/local/tmp/mu300-pull.bin'" </dev/null >/dev/null
     adb pull /data/local/tmp/mu300-pull.bin "$tmp" >/dev/null 2>&1
@@ -92,8 +85,7 @@ PY
     su_do "cat $T/shadow.new > $T/mu300root/$os/etc/shadow && rm -f $T/shadow.new"
     ok=$(adb shell "su -c 'cat $T/mu300root/$os/etc/shadow'" </dev/null | tr -d '\r' | awk -F: -v u="$user" '$1 == u && $2 ~ /^\$6\$/ {n++} END {print n + 0}')
     [ "$ok" = 1 ] || die "$os: the password line was not rewritten"
-    say "$os: password of \"$user\" reset"
-done
+say "$os: password of \"$user\" reset"
 su_do "sync"
 echo
 echo "Boot Linux again: from Android run boot/android-boot-linux.sh, or reboot if Linux is the default."

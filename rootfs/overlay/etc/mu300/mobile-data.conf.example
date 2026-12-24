@@ -1,5 +1,5 @@
 # Mobile data settings for the MU300 (Ubuntu). Copy to /etc/mu300/mobile-data.conf and edit.
-# The OpenWrt build does not read this - there the same settings live in /etc/config/network on the
+# The ImmortalWrt build does not read this - there the same settings live in /etc/config/network on the
 # 'wan' interface (option apn / option pdptype) and are editable in LuCI under Network -> Interfaces.
 
 # Access point name. Leave empty unless your carrier needs a specific one: empty means the modem keeps the

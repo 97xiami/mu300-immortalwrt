@@ -49,13 +49,12 @@ def inspect_space(adapter,device,info=None):
     # The allocation scanner checks MiB-aligned starts. Also inspect each
     # actual raw gap start: expansion can consume the preceding partial MiB.
     info=dict(info);info['gap_signatures']=list(info.get('gap_signatures',[]))
-    if adapter.kind == 'mu300':
-        from .mu300_region import headers
-        # Space recovery must not swallow an upstream filesystem at the next
-        # 2 MiB boundary after an already aligned userdata end. Removal is a
-        # separate, explicitly confirmed operation; installation is unchanged.
-        for start, size in headers(adapter,device,info):
-            info['gap_signatures'].append({'offset':start,'kind':'ext4'})
+    from .mu300_region import headers
+    # Space recovery must not swallow an upstream filesystem at the next
+    # 2 MiB boundary after an already aligned userdata end. Removal is a
+    # separate, explicitly confirmed operation; installation is unchanged.
+    for start, size in headers(adapter,device,info):
+        info['gap_signatures'].append({'offset':start,'kind':'ext4'})
     disk='/dev/block/'+storage.disk_node(device['storage']['NODE'])
     for row in describe(info,device)['gaps']:
         at=row['start']
@@ -105,7 +104,6 @@ def android_f2fs_proof(adapter, device, volume):
             not struct.unpack_from('<I',header,8)[0] or not struct.unpack_from('<I',header,12)[0]):
         raise ValueError('Current Android boot cannot use verified pre-mount maintenance / 当前 Android 启动格式不支持已核验的挂载前维护')
     android_growth_boot.capability(adapter.adb)
-    android_growth_boot.identity_helper({'device':device},adapter)
     return proof
 
 
@@ -178,7 +176,7 @@ def prepare(adapter, device, authorize_reset=None):
             raise PreservationUnavailable(reason,token) from error
         action='reset';tools={}
     plan={'method':'expand','target':device['storage']['NODE'],'wipe':action=='reset','two_stage':action=='reset',
-          'offline':False,'data_action':action,'preservation_error':reason,'openwrt_bytes':0,'grow':False,
+          'offline':False,'data_action':action,'preservation_error':reason,'immortalwrt_bytes':0,'grow':False,
           'previous_android_bytes':device['userdata_bytes'],'android_bytes':target,'reclaimed_bytes':available,
           'space':summary}
     meta={'version':1,'action':action,'total':total,'front':info['front'],'tail':info['tail'],
@@ -259,7 +257,7 @@ class Expander:
 
     def _remote(self):
         if not re.fullmatch('[a-f0-9-]{1,80}',self.r['id']):raise ValueError('Invalid expansion ID')
-        return '/data/local/tmp/openwrt-expand-'+self.r['id']
+        return '/data/local/tmp/immortalwrt-expand-'+self.r['id']
 
     def backup(self):
         folder=self.ctx.directory/'backup';folder.mkdir(exist_ok=True)
@@ -318,7 +316,7 @@ cd {remote}
 sha256sum -c SHA256SUMS
 . ./storage.sh
 [ "$(getprop ro.boot.slot_suffix)" = "{self.r['device']['slot']}" ]
-[ "$(openwrt_storage_identity {storage.disk_node(self.r['device']['storage']['NODE'])})" = "{self.r['device']['cid']}" ]
+[ "$(immortalwrt_storage_identity {storage.disk_node(self.r['device']['storage']['NODE'])})" = "{self.r['device']['cid']}" ]
 [ "$(cat /sys/class/block/{storage.disk_node(self.r['device']['storage']['NODE'])}/size)" = {m['total']} ]
 snapshot() {{
  dd if={disk} of=check-first bs=512 count={m['front']} 2>/dev/null
@@ -377,7 +375,7 @@ echo EXPAND-GPT-VERIFIED
         original=(self.ctx.directory/'backup/misc.bin').read_bytes()[:2048]
         normalized=uninstall_bcb(original)
         request=bytearray(2048);request[:13]=b'boot-recovery'
-        message=b'recovery\n--wipe_data\n--reason=openwrt-userdata-expand\n'
+        message=b'recovery\n--wipe_data\n--reason=immortalwrt-userdata-expand\n'
         request[64:64+len(message)]=message
         current=adb.read('dd if=/dev/block/by-name/misc bs=2048 count=1 2>/dev/null')
         if current not in (original,normalized,bytes(request)):
@@ -413,7 +411,7 @@ echo EXPAND-GPT-VERIFIED
             raise RecoveryRequired('Ext4 tools differ from the reviewed package / ext4 工具与确认的安装包不一致')
         remote=self._remote()+'/tools';adb=self.adapter.adb
         for name,content in tools.items():
-            relative=name.removeprefix('openwrt-uninstall/tools/')
+            relative=name.removeprefix('immortalwrt-uninstall/tools/')
             target=remote+'/'+relative
             adb.shell('umask 077; mkdir -p '+shlex.quote(str(Path(target).parent).replace('\\','/')))
             local=self.folder/('tool-'+hashlib.sha256(name.encode()).hexdigest()[:16]);local.write_bytes(content)
@@ -458,7 +456,7 @@ echo EXPAND-GPT-VERIFIED
             names=['before-first','before-last','after-first','after-last','SHA256SUMS','storage.sh','commit.sh','ext4.sh','check-first','check-last','reset-bcb','normal-bcb']
             tool_names=[]
             for name in self.meta['tool_hashes']:
-                relative=name.removeprefix('openwrt-uninstall/tools/')
+                relative=name.removeprefix('immortalwrt-uninstall/tools/')
                 if (name==relative or not re.fullmatch(r'[A-Za-z0-9_./+-]+',relative) or '..' in relative.split('/')):
                     raise RecoveryRequired('Unsafe temporary-tool path / 临时工具路径无效')
                 tool_names.append('tools/'+relative)

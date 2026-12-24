@@ -29,8 +29,8 @@ def inspect_linux_boot(read, size, family, slot):
         raise ValueError('No recognized '+family+' Linux boot in slot '+slot+' / 目标槽未识别到相应机型系列的 Linux 启动镜像')
     if any(item.startswith('e5.part_prepare=') for item in command):
         raise ValueError('Partition preparation is pending; resume the saved installation / 分区准备尚未完成，请从保存记录续装')
-    if 'openwrt.uninstall=1' in command:
-        raise ValueError('Uninstall is pending; resume its saved record instead of booting OpenWrt / 卸载尚未完成，请从保存记录继续，不要临时启动 OpenWrt')
+    if 'immortalwrt.uninstall=1' in command:
+        raise ValueError('Uninstall is pending; resume its saved record instead of booting ImmortalWrt / 卸载尚未完成，请从保存记录继续，不要临时启动 ImmortalWrt')
     end=4096+((kernel+4095)//4096)*4096+((ramdisk+4095)//4096)*4096
     footer=tail[-64:]
     if footer[:4]!=b'AVBf':
@@ -86,8 +86,8 @@ def boot_installed_mu300(api,android,root):
     body='''set -o pipefail
 [ "$(getprop ro.boot.slot_suffix)" = "_'''+android.slot+'''" ]
 umask 077
-mkdir -p /data/adb/openwrt-boot-control
-backup=$(mktemp /data/adb/openwrt-boot-control/before.XXXXXX)
+mkdir -p /data/adb/immortalwrt-boot-control
+backup=$(mktemp /data/adb/immortalwrt-boot-control/before.XXXXXX)
 dd if=/dev/block/by-name/misc of="$backup" bs=1 skip=2048 count=32
 [ "$(sha256sum "$backup" | cut -d ' ' -f1)" = '''+expected+''' ]
 [ "$(stat -c %s "$P/misc-trial.bin")" = 32 ]
@@ -106,7 +106,7 @@ fi
     if observer:observer.action('misc-trial',lambda:android.run(body))
     else:android.run(body)
     android.reboot()
-    return api['Outcome']('success','OpenWrt trial selected; only misc changed / 已选择临时启动 OpenWrt，仅修改 misc。',
+    return api['Outcome']('success','ImmortalWrt trial selected; only misc changed / 已选择临时启动 ImmortalWrt，仅修改 misc。',
                           'Device is restarting; default-boot settings are unchanged / 设备正在重启，原默认启动设置保持不变。')
 
 
@@ -118,5 +118,5 @@ def boot_installed_e5(api, read):
     inspect_e5_boot(read,api['device_size']('/dev/block/by-name/boot_b'))
     api['bootchain']('check')
     api['arm_slot_b']()
-    api['say']('正在临时启动 OpenWrt（未更改默认设置）/ booting OpenWrt without changing defaults')
+    api['say']('正在临时启动 ImmortalWrt（未更改默认设置）/ booting ImmortalWrt without changing defaults')
     api['adb']('reboot')

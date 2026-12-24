@@ -33,19 +33,19 @@ idle_partition() {
 }
 
 # BEGIN DEVICE WORKER
-. /openwrt-uninstall/storage.sh
-mkdir -p /run/openwrt-uninstall
-exec >>/run/openwrt-uninstall/debug.log 2>&1
+. /immortalwrt-uninstall/storage.sh
+mkdir -p /run/immortalwrt-uninstall
+exec >>/run/immortalwrt-uninstall/debug.log 2>&1
 fail() {
     rc=$?
     echo "FAILED: offline uninstall stopped (exit $rc). Keep power and computer backups."
-    echo FAILED > /run/openwrt-uninstall/progress.txt
+    echo FAILED > /run/immortalwrt-uninstall/progress.txt
     while :; do sleep 10; done
 }
 trap fail EXIT HUP INT TERM
 touch /run/stay
-httpd -p 8089 -h /run/openwrt-uninstall || true
-cd /openwrt-uninstall
+httpd -p 8089 -h /run/immortalwrt-uninstall || true
+cd /immortalwrt-uninstall
 sha256sum -c SHA256SUMS
 IFS=: read -r cid disk_node data_node root_node misc_node android_node linux_node total front tail start root_size wipe boot_bytes boot_sha action data_start data_size fs_before fs_uuid root_kind root_sha extra < request
 [ -z "$extra" ] && [ "${#cid}" = 32 ] && [ "${#boot_sha}" = 64 ]
@@ -84,7 +84,7 @@ misc=/dev/$misc_node
 android=/dev/$android_node
 linux=/dev/$linux_node
 [ "$android_node" != "$linux_node" ]
-[ "$(openwrt_storage_identity "$disk_node")" = "$cid" ]
+[ "$(immortalwrt_storage_identity "$disk_node")" = "$cid" ]
 [ "$(cat /sys/class/block/$disk_node/size)" = "$total" ]
 [ "$front" -ge 3 ] && [ "$front" -le 4096 ] && [ "$tail" -gt "$((total-4096))" ] && [ "$tail" -lt "$total" ]
 [ "$start" -ge "$front" ] && [ "$((start%8))" = 0 ] && [ "$root_size" -ge 4194304 ] && [ "$((start+root_size))" -le "$tail" ]
@@ -118,11 +118,11 @@ case "$action" in grow-*)
     if [ "$action" != grow-android-f2fs ]; then
     fs_measure /dev/$data_node
     if [ "$action" = grow-f2fs ]; then
-        fs_tool /openwrt-uninstall/tools/sbin/fsck.f2fs -V
-        fs_tool /openwrt-uninstall/tools/sbin/resize.f2fs -V
+        fs_tool /immortalwrt-uninstall/tools/sbin/fsck.f2fs -V
+        fs_tool /immortalwrt-uninstall/tools/sbin/resize.f2fs -V
     else
-        fs_tool /openwrt-uninstall/tools/usr/sbin/e2fsck -V
-        fs_tool /openwrt-uninstall/tools/usr/sbin/resize2fs -V
+        fs_tool /immortalwrt-uninstall/tools/usr/sbin/e2fsck -V
+        fs_tool /immortalwrt-uninstall/tools/usr/sbin/resize2fs -V
     fi
     fs_check /dev/$data_node
     fs_measure /dev/$data_node
@@ -131,7 +131,7 @@ esac
 finished=0
 if cmp -s check-first after-first && cmp -s check-last after-last; then finished=1; fi
 if [ "$finished" = 0 ]; then
-    echo '1/3 validating offline removal' > /run/openwrt-uninstall/progress.txt
+    echo '1/3 validating offline removal' > /run/immortalwrt-uninstall/progress.txt
     if [ "$root_kind" = region ]; then
         dd if="$disk" of=region-header bs=4096 skip="$((start/8))" count=1 2>/dev/null
         header_sha=$(sha256sum region-header | cut -d' ' -f1)
@@ -147,7 +147,7 @@ if [ "$finished" = 0 ]; then
         dd if="$misc" of=current-bcb bs=2048 count=1 2>/dev/null
         cmp -s current-bcb recovery-bcb
     elif [ "$action" = gap ]; then
-        # Only the proven OpenWrt range is invalidated; factory gaps stay gaps.
+        # Only the proven ImmortalWrt range is invalidated; factory gaps stay gaps.
         dd if=/dev/zero of="$disk" bs=4096 seek="$((start/8))" count=1 conv=notrunc,fsync
     fi
     if [ "$root_kind" = region ]; then
@@ -158,11 +158,11 @@ if [ "$finished" = 0 ]; then
         dd if="$disk" of=region-header bs=4096 skip="$((start/8))" count=1 2>/dev/null
         [ "$(sha256sum region-header | cut -d' ' -f1)" = "$zero_sha" ]
     fi
-    echo '2/3 restoring the verified partition layout' > /run/openwrt-uninstall/progress.txt
+    echo '2/3 restoring the verified partition layout' > /run/immortalwrt-uninstall/progress.txt
     snapshot_commit
 fi
 case "$action" in grow-ext4|grow-f2fs)
-    echo 'Growing and verifying Android userdata without formatting' > /run/openwrt-uninstall/progress.txt
+    echo 'Growing and verifying Android userdata without formatting' > /run/immortalwrt-uninstall/progress.txt
     # The packaged BusyBox supports BLKRRPART, not losetup --sizelimit.
     # Require the exact restored partition; never expose the remaining disk.
     blockdev --rereadpt "$disk"
@@ -177,13 +177,13 @@ case "$action" in grow-ext4|grow-f2fs)
     grow-android-f2fs)
     # Metadata encryption keys stay in Android. The raw userdata bytes are
     # ciphertext: no fsck, resize, mount, key export or wipe is allowed here.
-    echo 'Returning to Android for stock decrypted F2FS growth; preserving data' > /run/openwrt-uninstall/progress.txt
+    echo 'Returning to Android for stock decrypted F2FS growth; preserving data' > /run/immortalwrt-uninstall/progress.txt
     blockdev --rereadpt "$disk"
     [ "$(cat /sys/class/block/$data_node/start)" = "$data_start" ]
     [ "$(cat /sys/class/block/$data_node/size)" = "$data_size" ]
     kernel_node_matches "$data_node" ;;
 esac
-echo '3/3 restoring Android boot selection' > /run/openwrt-uninstall/progress.txt
+echo '3/3 restoring Android boot selection' > /run/immortalwrt-uninstall/progress.txt
 # The running kernel/ramdisk is in RAM. The current Android boot is never written.
 [ "$(sha256sum "$android" | cut -d' ' -f1)" = "$boot_sha" ]
 dd if="$android" of="$linux" bs=1048576 conv=fsync
@@ -191,7 +191,7 @@ dd if="$android" of="$linux" bs=1048576 conv=fsync
 dd if=android-bc of="$misc" bs=1 seek=2048 count=32 conv=notrunc,fsync
 dd if="$misc" of=current-bc bs=1 skip=2048 count=32 2>/dev/null
 cmp -s current-bc android-bc
-echo 'Offline uninstall verified; restarting Android' > /run/openwrt-uninstall/progress.txt
+echo 'Offline uninstall verified; restarting Android' > /run/immortalwrt-uninstall/progress.txt
 sync
 trap - EXIT HUP INT TERM
 reboot -f

@@ -1,0 +1,16 @@
+# Everything here runs on the device, whose shells take a CR for part of a word ("do\r"): text files are checked
+# out with LF on every system, Windows included.
+* text=auto eol=lf
+# Keep upstream library/license bytes and their source receipts intact.
+tools/ble-decoder/vendor/** -text -whitespace
+immortalwrt/overlay/usr/lib/unisoc-bluetooth/vendor/** -text -whitespace
+*.img binary
+*.bin binary
+*.gz binary
+*.tar binary
+*.lz4 binary
+*.ko binary
+# Patch files contain unified-diff context markers followed by source indentation.
+upstream/patches/*.patch whitespace=-blank-at-eol,-space-before-tab,-blank-at-eof
+# Unified diff context prefixes intentionally precede tabs and blank lines.
+immortalwrt/uhttpd/*.patch -whitespace

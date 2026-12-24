@@ -39,7 +39,7 @@ check_gpt() {
         cmp -s "$P/gpt-$1-last.bin" "$T/gpt-check-last.bin"
 }
 check_gpt before || { echo 'GPT changed; no free-space write performed' >&2; exit 1; }
-image=$T/openwrt.ext4.new
+image=$T/immortalwrt.ext4.new
 [ "$(sha256sum "$image" | cut -d' ' -f1)" = "$want" ]
 bytes=$(stat -c %s "$image")
 [ "$bytes" -gt 0 ] && [ "$bytes" -le "$((need*512))" ] && [ "$((bytes%1048576))" = 0 ]

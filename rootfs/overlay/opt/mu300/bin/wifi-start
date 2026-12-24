@@ -23,7 +23,7 @@ for m in wcn_bsp sprd_wlan_combo; do
     [ ! -x /opt/mu300/bin/bootmark ] || /opt/mu300/bin/bootmark "wifi-module-$m-loaded"
 done
 # This is an interface readiness check, not firmware settling time. Use the
-# shipped BusyBox (OpenWrt's minimal sleep has no fractional-seconds support).
+# shipped BusyBox (ImmortalWrt's minimal sleep has no fractional-seconds support).
 # Keep the same 30-second budget without rounding every successful load up
 # to the next whole second.
 n=0

@@ -14,94 +14,76 @@ def safe_file(root, name):
 
 
 def locate_package(directory):
-    """Normalize a user-selected root, APP or payload folder, never search CWD."""
+    """Normalize a user-selected root or payload folder, never search CWD."""
     selected = Path(directory).expanduser().resolve()
     if not selected.is_dir():
         raise ValueError('Select a fully extracted package folder, not a ZIP / 请选择完整解压的安装包目录，不能选择 ZIP: ' + str(selected))
 
     def has_layout(root):
-        return (root/'desktop/manifest.json').is_file() or (root/'files/device-profile.json').is_file()
+        return (root/'desktop/manifest.json').is_file()
 
     # An incomplete root is still this package: report its missing file rather
     # than choosing another release nested inside it.
     def is_package(root):
-        return has_layout(root) or (root/'OpenWrt-Installer.py').is_file()
+        return has_layout(root) or (root/'ImmortalWrt-Installer.py').is_file() or (root/'files/device-profile.json').is_file()
 
     if is_package(selected):
         return selected
-    app = next((p for p in (selected, *selected.parents) if p.suffix.lower() == '.app'), None)
-    if app:
-        selected = app.parent
-    elif selected.name in ('files', 'desktop'):
+    if selected.name in ('files', 'desktop'):
         selected = selected.parent
     if is_package(selected):
         return selected
-    candidates = [p for p in selected.iterdir() if p.is_dir() and has_layout(p)]
+    candidates = [p for p in selected.iterdir() if p.is_dir() and
+                  (has_layout(p) or (p/'files/device-profile.json').is_file())]
     if len(candidates) == 1:
         return candidates[0].resolve()
     if candidates:
-        raise ValueError('Multiple OpenWrt packages found; select the exact release folder / 此目录包含多个安装包，请明确选择其中一个安装包目录')
-    raise ValueError('No extracted OpenWrt package found; select the folder containing OpenWrt-Installer.py and files or desktop / 未找到解压后的安装包，请选择包含 OpenWrt-Installer.py 和 files 或 desktop 的目录: ' + str(selected))
-
-
-def e5_profile(root):
-    data = json.loads(safe_file(Path(root),'files/device-profile.json').read_text(encoding='utf-8'))
-    profile, models = data.get('profile'), data.get('android_models',[])
-    if (not isinstance(profile,str) or not re.fullmatch(r'[A-Za-z0-9_-]+',profile) or
-            not isinstance(models,list) or not all(isinstance(model,str) and model.strip() for model in models)):
-        raise ValueError('Invalid package profile metadata / 安装包机型元数据不完整或格式错误')
-    data.setdefault('android_models',[])
-    return data
+        raise ValueError('Multiple installer packages found; select the exact release folder / 此目录包含多个安装包，请明确选择其中一个安装包目录')
+    raise ValueError('No extracted MU300 installer package found; select the folder containing ImmortalWrt-Installer.py and desktop / 未找到解压后的 MU300 安装包，请选择包含 ImmortalWrt-Installer.py 和 desktop 的目录: ' + str(selected))
 
 
 def inspect_package(directory):
     root = locate_package(directory)
     mu = root / 'desktop/manifest.json'
-    if mu.is_file() and (root/'files/device-profile.json').is_file():
-        raise ValueError('Ambiguous E5/MU300 package layouts / 安装包同时包含两种机型系列，无法确定安装流程')
-    if mu.is_file():
-        manifest = json.loads(mu.read_text(encoding='utf-8'))
-        if manifest.get('product') in ('u30pro','f50pro') and manifest.get('platform') != 'u30pro':
-            raise ValueError('Native product requires its boot adapter / 原生机型缺少对应启动适配器')
-        checks = {**manifest['magisk'], **manifest['desktop']}
-        adapter, profile, layout, kernel = 'mu300', 'mu300-family', 'mu300root-container', manifest['kernel']
-        if manifest.get('platform') == 'u30pro':
-            profile = manifest.get('product', 'u30pro')
-            if profile not in ('u30pro', 'f50pro'):
-                raise ValueError('Unknown native product profile / 未知原生机型配置')
-            for item in ('desktop/native_u30pro.py', 'desktop/boot-runtime.py'):
-                if item not in checks:
-                    raise ValueError('Native boot adapter is not covered by package checksums / 原生启动适配文件未纳入安装包校验')
-                safe_file(root, item)
-        mapping = manifest.get('magisk_layout', {})
-        names = [mapping.get(n, n) for n in ('boot-linux.img', 'mu300-openwrt.tar.gz', 'busybox',
-                                             'rootfs-critical.sha256', 'rootfs.requirements')]
-        names += [n for n in checks if n.startswith('desktop/files/boot/repair/')]
-        if manifest.get('platform') == 'u30pro':
-            names += ['desktop/native_u30pro.py', 'desktop/boot-runtime.py']
-    else:
-        profile_data = e5_profile(root)
-        adapter, profile, layout, kernel = 'e5', profile_data['profile'], 'e5root-ext4', 'e5-boot-v2'
-        checks = {}
-        for line in safe_file(root, 'files/SHA256SUMS').read_text().splitlines():
-            digest, name = line.split(None, 1)
-            checks[name.strip().removeprefix('*')] = digest
-        names = ['files/boot.img', 'files/openwrt.ext4.gz', 'files/ext4-tools.tar']
+    if not mu.is_file():
+        if (root/'files/device-profile.json').is_file():
+            raise ValueError('E5 packages are no longer supported; select a MU300 package / 已移除 E5 机型支持，请选择 MU300 安装包')
+        raise ValueError('Missing desktop/manifest.json; only MU300 packages are supported / 缺少 desktop/manifest.json，仅支持 MU300 安装包')
+    if (root/'files/device-profile.json').is_file():
+        raise ValueError('Unsupported E5 package layout / 不支持包含 E5 设备配置的安装包')
+    manifest = json.loads(mu.read_text(encoding='utf-8'))
+    if not isinstance(manifest, dict) or manifest.get('format') != 3:
+        raise ValueError('Unsupported package manifest format; expected a plain MU300 firmware directory (format 3) / 安装包清单格式不受支持，需要 format 3 的纯固件目录')
+    if 'magisk' in manifest or 'magisk_layout' in manifest:
+        raise ValueError('Magisk/package manifests are no longer supported; use the plain firmware directory / 已移除 Magisk 等打包格式，请使用纯固件目录')
+    payload = manifest.get('payload')
+    desktop = manifest.get('desktop')
+    required_payload = ('boot-linux.img', 'mu300-immortalwrt.tar.gz', 'busybox',
+                        'rootfs-critical.sha256', 'rootfs.requirements')
+    if not isinstance(payload, dict) or set(payload) != set(required_payload):
+        raise ValueError('Package payload metadata must list exactly boot-linux.img, mu300-immortalwrt.tar.gz, busybox, rootfs-critical.sha256 and rootfs.requirements / 安装包 payload 元数据不完整')
+    if not isinstance(desktop, dict) or not desktop:
+        raise ValueError('Package desktop checksum list is missing / 安装包缺少 desktop 校验清单')
+    for required in ('ImmortalWrt-Installer.py', 'desktop/installer.py', 'desktop/files/boot/repair/manifest.json'):
+        if required not in desktop:
+            raise ValueError('Package desktop file is not covered by checksums / 安装包缺少校验覆盖的文件: ' + required)
+    checks = {**payload, **desktop}
+    adapter, layout, kernel = 'mu300', 'mu300root-container', manifest.get('kernel')
+    if not isinstance(kernel, str) or not kernel:
+        raise ValueError('Package kernel series is missing / 安装包缺少内核系列标识')
     for name, expected in checks.items():
-        if not re.fullmatch('[a-f0-9]{64}', expected) or sha(safe_file(root, name)) != expected:
+        if (not isinstance(expected, str) or not re.fullmatch('[a-f0-9]{64}', expected) or
+                sha(safe_file(root, name)) != expected):
             raise ValueError('Package checksum mismatch / 安装包校验失败: ' + name)
-    payloads = {name: sha(safe_file(root, name)) for name in names}
-    if not (root/'OpenWrt-Installer.py').is_file():
+    payloads = {name: payload[name] for name in required_payload}
+    payloads.update({name: desktop[name] for name in desktop
+                     if name.startswith('desktop/files/boot/repair/')})
+    if not (root/'ImmortalWrt-Installer.py').is_file():
         raise ValueError('Missing compatible Python entry / 缺少兼容安装入口')
-    package = {'protocol': 1, 'adapter': adapter, 'profile': profile, 'layout': layout, 'kernel': kernel,
+    package = {'protocol': 1, 'adapter': adapter, 'profile': 'mu300-family', 'layout': layout, 'kernel': kernel,
                'payloads': payloads, 'path': str(root), 'name': root.name}
-    release_file = root/('desktop/release.json' if adapter == 'mu300' else 'files/RELEASE.json')
-    if release_file.is_file():
+    release_file = root/'desktop/release.json'
+    if 'desktop/release.json' in desktop and release_file.is_file():
         release_data = json.loads(release_file.read_text(encoding='utf-8'))
         package['release_version'] = release_data['image_version']
     return package
-
-
-def hotspot_name(profile):
-    names = {'e5':'E5','t551m':'T551M','m8':'M8','t512n':'T512N','yuanhang41s':'Yuanhang41S','k1':'K1','lym10k':'LYM-10K','changxing60':'Changxing60','y60':'Y60'}
-    return names.get(profile,profile)+'-OpenWrt'

@@ -16,7 +16,7 @@ def geometry(info, start, size):
     data = [p for p in info['parts'] if p['name'] == 'userdata']
     if (len(data) != 1 or type(start) is not int or type(size) is not int or
             start % 4096 or size < 4194304 or size % 8 or
-            any(p['name'] in ('mu300root', 'e5root') for p in info['parts'])):
+            any(p['name'] == 'mu300root' for p in info['parts'])):
         raise RecoveryRequired('Unsupported upstream MU300 region / 不支持的上游 MU300 系统区域')
     end = max(p['end']+1 for p in info['parts'])
     factor = info['sector_size']//512
@@ -79,7 +79,7 @@ def layout(current, total, start, size):
 
 def marker_paths(proof):
     os = proof.get('upstream_os')
-    if os not in ('openwrt','openwrt-luci'):
+    if os != 'immortalwrt':
         raise RecoveryRequired('Unsupported upstream system / 不支持的上游系统身份')
     return {'.mu300/boot-os',os+'/etc/openwrt_release'}
 

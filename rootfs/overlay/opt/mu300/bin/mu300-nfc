@@ -1,5 +1,5 @@
 #!/bin/sh
-# The U30 Air / V50 NFC tag (Ubuntu and OpenWrt): a phone held against the device reads what is written there.
+# The U30 Air / V50 NFC tag (Ubuntu and ImmortalWrt): a phone held against the device reads what is written there.
 #   mu300-nfc                 what the tag holds (for Wi-Fi only the network name, never the password)
 #   mu300-nfc wifi            the hotspot's name and password: a phone joins the Wi-Fi with a tap
 #   mu300-nfc url URL         a link the phone opens (https://..., tel:..., mailto:..., geo:...)
@@ -25,7 +25,7 @@ BUS=2 ADDR=0x57 LINE=190 START=16 CFG=0x3bf RF_OFF=0x20
 
 die() { echo "mu300-nfc: $*" >&2; exit 1; }
 reset_delay() {
-    # OpenWrt's small /bin/sleep rejects fractions; the bundled static
+    # ImmortalWrt's small /bin/sleep rejects fractions; the bundled static
     # BusyBox supports them. Keep a bounded fallback for minimal systems.
     if [ -z "$R" ] && [ -x /opt/mu300/bin/busybox ]; then
         /opt/mu300/bin/busybox sleep "$1" || sleep 1
@@ -57,7 +57,7 @@ enable() {
         case $(readlink -f "$c" 2>/dev/null) in */64170000.gpio/*) chip=${c##*/}; break ;; esac
     done
     [ -n "$chip" ] || die "the AP GPIO controller is not there"
-    command -v gpioset >/dev/null 2>&1 || die "gpioset is missing (Ubuntu: apt install gpiod, OpenWrt: apk add gpiod-tools)"
+    command -v gpioset >/dev/null 2>&1 || die "gpioset is missing (Ubuntu: apt install gpiod, ImmortalWrt: apk add gpiod-tools)"
     # libgpiod 2 holds the line while it runs; 1.x needs --mode=signal for that
     if gpioset --help 2>&1 | grep -q -- '--chip'; then GPIOD2=1; gpioset -c "$chip" "$LINE=0" </dev/null >/dev/null 2>&1 &
     else gpioset --mode=signal "$chip" "$LINE=0" </dev/null >/dev/null 2>&1 & fi

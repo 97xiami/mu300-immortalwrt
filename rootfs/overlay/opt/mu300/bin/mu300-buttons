@@ -1,5 +1,5 @@
 #!/bin/sh
-# The buttons (Ubuntu and OpenWrt; run by mu300-buttons.service / /etc/init.d/mu300-buttons):
+# The buttons (Ubuntu and ImmortalWrt; run by mu300-buttons.service / /etc/init.d/mu300-buttons):
 #   power, short press        wake the LEDs (they go dark after LED_TIMEOUT, see mu300-led)
 #   power, held 3 s           shut down cleanly (the battery-powered U30 Air; the F50 starts again on USB power)
 #   Wi-Fi key, double press   hotspot 2.4 <-> 5 GHz (U30 Air; two short presses within 500 ms)
@@ -12,7 +12,7 @@ KEY_POWER=116
 KEY_WIFI=138   # "Wifi Switch Key" in the U30 Air's device tree (KEY_HELP's code, as its Android maps it)
 device=$(mu300-device)
 wifi_last_click=
-is_openwrt() { [ -e /etc/openwrt_release ]; }
+is_immortalwrt() { [ -e /etc/openwrt_release ]; }
 
 wifi_short() {
     if [ "$device" != u30air ]; then
@@ -45,7 +45,7 @@ wifi_short() {
 }
 
 hotspot_toggle() {
-    if is_openwrt; then
+    if is_immortalwrt; then
         /usr/libexec/unisoc-modem/hotspot toggle
     elif systemctl is-active --quiet mu300-hotspot; then systemctl stop mu300-hotspot
     else systemctl start mu300-hotspot; fi
@@ -58,7 +58,7 @@ mu300-keys -l 3000 -t 5 | while read -r code kind; do
             logger -t mu300-buttons "power button held: shutting down" 2>/dev/null
             mu300-led wake
             [ "$device" != u30air ] || mu300-led shutdown
-            if is_openwrt; then poweroff; else systemctl poweroff; fi
+            if is_immortalwrt; then poweroff; else systemctl poweroff; fi
             result=$?
             if [ "$result" != 0 ] && [ "$device" = u30air ]; then mu300-led shutdown off; fi ;;
         "$KEY_WIFI short") wifi_short ;;

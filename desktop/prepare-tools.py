@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build the desktop-only ARM64 maintenance bundle; never install it into Magisk's rootfs."""
+"""Build the desktop-only ARM64 maintenance bundle; never install it into the base rootfs."""
 import argparse
 import hashlib
 import json

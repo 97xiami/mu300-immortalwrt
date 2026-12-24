@@ -8,7 +8,7 @@ token=${payload##*/}; token=${token#.mu300-desktop-}
 case "$token" in ''|*[!0-9a-f]*) exit 1 ;; esac
 [ "${#token}" = 12 ]
 [ ! -L "$payload" ] && [ -d "$payload" ] && [ "$(id -u)" = 0 ]
-# Minimal OpenWrt lacks tools such as stat/blockdev. The installer uploads and
+# Minimal ImmortalWrt lacks tools such as stat/blockdev. The installer uploads and
 # checksums its complete static BusyBox before executing this script. Supply
 # only missing commands in this private staging directory; existing tools and
 # the running system's PATH configuration remain untouched.
@@ -62,7 +62,7 @@ finish() {
             dd if="$backup/misc.bin" of="$misc" bs=1 seek=2048 conv=notrunc,fsync || echo 'MISC RESTORE FAILED'
         fi
         if [ "$swapped" = 1 ]; then
-            mv "$DISK/openwrt" "$DISK/openwrt.failed.$$" && mv "$DISK/openwrt.old" "$DISK/openwrt" || echo 'ROOT RESTORE FAILED'
+            mv "$DISK/immortalwrt" "$DISK/immortalwrt.failed.$$" && mv "$DISK/immortalwrt.old" "$DISK/immortalwrt" || echo 'ROOT RESTORE FAILED'
         fi
     fi
     lock_drop
@@ -78,10 +78,10 @@ finish() {
 trap finish EXIT
 trap 'exit 130' INT TERM HUP
 STAGE=$payload
-if ! apply_one openwrt desktop-local; then exit 1; fi
+if ! apply_one immortalwrt desktop-local; then exit 1; fi
 swapped=1
-(cd "$DISK/openwrt" && sha256sum -c "$payload/rootfs-critical.sha256")
-[ -s "$DISK/openwrt/lib/firmware/wcnmodem.bin" ] && [ -x "$DISK/openwrt/opt/mu300/android/vendor/bin/modem_control" ]
+(cd "$DISK/immortalwrt" && sha256sum -c "$payload/rootfs-critical.sha256")
+[ -s "$DISK/immortalwrt/lib/firmware/wcnmodem.bin" ] && [ -x "$DISK/immortalwrt/opt/mu300/android/vendor/bin/modem_control" ]
 # Preserve the persistent log at 48 MiB and update the AVB footer separately.
 head -c 50331648 "$boot" > "$payload/boot-head"
 tail -c 64 "$boot" > "$payload/boot-footer"
@@ -94,10 +94,10 @@ cmp -s "$payload/boot-head" "$payload/boot-readback" && cmp -s "$payload/boot-fo
 dd if="$payload/misc-linux.bin" of="$misc" bs=1 seek=2048 conv=notrunc,fsync
 dd if="$misc" of="$payload/misc-check" bs=1 skip=2048 count=32
 cmp -s "$payload/misc-check" "$payload/misc-linux.bin"
-echo linux > "$DISK/openwrt/etc/mu300/default-boot"
+echo linux > "$DISK/immortalwrt/etc/mu300/default-boot"
 echo 0 > "$DISK/.mu300/boot-tries"
-echo openwrt > "$DISK/.mu300/boot-os"
+echo immortalwrt > "$DISK/.mu300/boot-os"
 sync
 complete=1
-echo 'UPDATE-COMPLETE; old system: openwrt.old; rebooting'
+echo 'UPDATE-COMPLETE; old system: immortalwrt.old; rebooting'
 (sleep 3; reboot) </dev/null >/dev/null 2>&1 &

@@ -20,11 +20,11 @@ if __name__ == '__main__':
         parser.add_argument('--package-root', type=Path, required=True)
         options, remaining = parser.parse_known_args()
         root = options.package_root.resolve()
-        module = load(root/'OpenWrt-Installer.py', '_compat_cli')
+        module = load(root/'ImmortalWrt-Installer.py', '_compat_cli')
         from backend.legacy_cli import bind
         if bind(module, root) == 'mu300':
             sys.exit(module.run_cli(remaining))
-        sys.argv = ['OpenWrt-Installer.py', *remaining]
+        sys.argv = ['ImmortalWrt-Installer.py', *remaining]
         sys.exit(module.run_cli())
     else:
         main()

@@ -12,7 +12,7 @@ describe('operation stage labels', () => {
       expect(operationStageLabel(t, 'uninstall_prepare', 'uninstall')).toBe(t.stages.uninstall_prepare);
     });
     it(`${language}: each record uses its own operation`, () => {
-      for (const method of ['part', 'tf', 'image', 'reinstall', 'boot', 'update', undefined])
+      for (const method of ['part', 'image', 'reinstall', 'boot', 'update', undefined])
         expect(operationStageLabel(t, 'prepare', method)).toBe(t.stages.prepare);
       expect(operationStageLabel(t, 'unknown', 'uninstall')).toBe('unknown');
     });

@@ -9,9 +9,9 @@ case "$IMAGE_MIB" in ''|*[!0-9]*) exit 1 ;; esac
 [ -x /system/bin/mke2fs ] || { echo 'Android /system/bin/mke2fs is required' >&2; exit 1; }
 mkdir -p /data/mu300linux "$T/image-root"
 [ ! -e /data/mu300linux/part-install.conf ] || { echo 'an internal installation is already pending' >&2; exit 1; }
-image=$T/openwrt.ext4.new
+image=$T/immortalwrt.ext4.new
 [ ! -e "$image" ] || { echo 'unfinished image exists; inspect it before retrying' >&2; exit 1; }
-[ "$DESKTOP_MODE" != data-image ] || [ ! -e /data/mu300linux/openwrt.ext4.backup ] || { echo 'previous image backup exists; move it before reinstalling' >&2; exit 1; }
+[ "$DESKTOP_MODE" != data-image ] || [ ! -e /data/mu300linux/immortalwrt.ext4.backup ] || { echo 'previous image backup exists; move it before reinstalling' >&2; exit 1; }
 free=$(df -Pk /data | awk 'END {print $4}')
 [ "$free" -gt "$((IMAGE_MIB * 1024 + 524288))" ] || { echo 'insufficient userdata staging space' >&2; exit 1; }
 truncate -s "$((IMAGE_MIB * 1048576))" "$image"
@@ -33,15 +33,15 @@ losetup "$loop" "$image"
 loop_attached=1
 mount -t ext4 "$loop" "$T/image-root"
 mounted=1
-M=$T/image-root; R=$M/openwrt
+M=$T/image-root; R=$M/immortalwrt
 mkdir -p "$R"
-tar -xzpf "$P/mu300-openwrt.tar.gz" -C "$R"
+tar -xzpf "$P/mu300-immortalwrt.tar.gz" -C "$R"
 (cd "$R" && sha256sum -c "$P/rootfs-critical.sha256")
 # Use this device's libraries, firmware and Android property snapshot.
 rm -rf "$R/opt/mu300/android"
-sh "$P/mu300-vendor-from-device.sh" "$R" openwrt
+sh "$P/mu300-vendor-from-device.sh" "$R" immortalwrt
 mkdir -p "$M/.mu300" "$M/boot" "$R/etc/mu300"
-echo openwrt > "$M/.mu300/boot-os"; echo 5 > "$M/.mu300/boot-attempts"; echo 0 > "$M/.mu300/boot-tries"
+echo immortalwrt > "$M/.mu300/boot-os"; echo 5 > "$M/.mu300/boot-attempts"; echo 0 > "$M/.mu300/boot-tries"
 echo "$KERNEL" > "$M/boot/kernel"; echo "$KERNEL" > "$M/boot/installed.kernel"
 echo linux > "$R/etc/mu300/default-boot"
 echo "$DESKTOP_MODE" > "$R/etc/mu300/desktop-mode"
@@ -82,8 +82,8 @@ umount "$M"; mounted=0
 losetup -d "$loop"; loop_attached=0
 trap - EXIT HUP INT TERM
 if [ "$DESKTOP_MODE" = data-image ]; then
-    [ ! -e /data/mu300linux/openwrt.ext4 ] || mv /data/mu300linux/openwrt.ext4 /data/mu300linux/openwrt.ext4.backup
-    mv "$image" /data/mu300linux/openwrt.ext4
+    [ ! -e /data/mu300linux/immortalwrt.ext4 ] || mv /data/mu300linux/immortalwrt.ext4 /data/mu300linux/immortalwrt.ext4.backup
+    mv "$image" /data/mu300linux/immortalwrt.ext4
     echo 'IMAGE-INSTALLED data-image'
 elif [ "$DESKTOP_MODE" = part-stage ]; then
     gzip -1 -c "$image" > /data/mu300linux/part-install.img.gz.tmp
@@ -93,7 +93,7 @@ elif [ "$DESKTOP_MODE" = part-stage ]; then
     # install-part's firmware archive is metadata only: the complete device
     # runtime is already inside the checked container image.
     mkdir -p "$T/metadata/.mu300"
-    echo openwrt > "$T/metadata/.mu300/boot-os"
+    echo immortalwrt > "$T/metadata/.mu300/boot-os"
     tar -cf /data/mu300linux/device-files.tar -C "$T/metadata" .
     echo 'IMAGE-INSTALLED part-stage'
 else

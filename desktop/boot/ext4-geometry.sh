@@ -1,4 +1,4 @@
-# Shared by the offline TF and internal-partition installers.
+# Shared by the offline internal-partition installer.
 # Call only after successful resize2fs and read-only e2fsck. A tiny final
 # block group cannot always hold its metadata; resize2fs may omit that group.
 ext4_verify_grown() {

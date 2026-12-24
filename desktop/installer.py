@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""MU300 desktop installer. The ZIP's original Magisk deployment is independent."""
+"""MU300 desktop installer for a plain ImmortalWrt firmware directory."""
 import argparse
 from contextlib import contextmanager
 import getpass
@@ -65,13 +65,11 @@ def digest(path):
     return h.hexdigest()
 
 def payload_file(root,name):
-    # Legacy previews had the Magisk payload at the top level.
-    metadata=Path(root)/'desktop/manifest.json'
-    layout=json.loads(metadata.read_text()).get('magisk_layout',{}) if metadata.is_file() else {}
-    return Path(root)/layout.get(name,name)
+    # The plain firmware directory keeps every payload file at its root.
+    return Path(root)/name
 
 def public_rootfs(source,target):
-    # One shared rootfs in the ZIP. Desktop paths filter this on the computer,
+    # One shared rootfs in the firmware directory. Desktop paths filter this on the computer,
     # so installation/update never uses the build machine's modem runtime.
     start=last=time.monotonic()
     with tarfile.open(source,'r:gz') as src, tarfile.open(target,'w:gz',compresslevel=6) as dst:
@@ -88,11 +86,8 @@ def public_rootfs(source,target):
                 last=now
 
 @contextmanager
-def payload_rootfs(root,tf=False):
-    source=payload_file(root,'mu300-openwrt.tar.gz')
-    if tf:
-        yield source
-        return
+def payload_rootfs(root):
+    source=payload_file(root,'mu300-immortalwrt.tar.gz')
     print('Preparing shared rootfs / 准备共享系统包，剔除构建机固件…',flush=True)
     start=time.monotonic()
     with tempfile.TemporaryDirectory(prefix='mu300 rootfs ') as temp:
@@ -102,7 +97,7 @@ def payload_rootfs(root,tf=False):
         yield target
 
 def package_root():
-    if Path(__file__).name == 'OpenWrt-Installer.py':
+    if Path(__file__).name == 'ImmortalWrt-Installer.py':
         return Path(__file__).resolve().parent
     here=Path(sys.executable if getattr(sys,'frozen',False) else __file__).resolve().parent
     return here.parent if here.name=='desktop' else here
@@ -113,7 +108,9 @@ def module(root):
 
 def verify(root):
     m=json.loads((root/'desktop/manifest.json').read_text())
-    for n,h in {**m['magisk'],**m['desktop']}.items():
+    if m.get('format')!=3 or 'magisk' in m or 'magisk_layout' in m:
+        raise ValueError('Unsupported firmware manifest; expected a plain format 3 directory')
+    for n,h in {**m['payload'],**m['desktop']}.items():
         p=(root/n).resolve()
         if not p.is_relative_to(root.resolve()) or not p.is_file() or digest(p)!=h:
             raise ValueError('Package checksum failed: '+n)
@@ -143,7 +140,7 @@ def allocation(before, part_mib):
 # directory. Resolve sibling resources from __file__ in both host modes.
 _entry_path = Path(__file__).resolve()
 _support = _entry_path.parent
-if _entry_path.name == 'OpenWrt-Installer.py':
+if _entry_path.name == 'ImmortalWrt-Installer.py':
     _support = _support/'desktop'
 elif not (_support/'gpt.py').is_file():
     _support = _support.parent/'installer/backend'
@@ -196,7 +193,7 @@ class Android:
     def __init__(self,args):
         self.args=args
         bundled=package_root()/('tools/adb.exe' if sys.platform=='win32' else
-                                'tools/macos/adb' if sys.platform=='darwin' else 'tools/adb')
+                                'tools/linux/adb')
         self.adb=args.adb or (str(bundled) if bundled.is_file() else shutil.which('adb')) or str(bundled)
         listing=self.call('devices','-l').decode(errors='replace')
         serials=[l.split()[0] for l in listing.splitlines() if len(l.split())>=2 and l.split()[1]=='device']
@@ -341,22 +338,20 @@ class Android:
         info['first']=first;info['last']=last
         return info
 
-    def prepare_payload(self,root,tf=False,with_rootfs=True):
-        names=['storage-lib.sh','busybox','android-bootchain.sh','bootchain.sh','switch.sh','mu300-vendor-from-device.sh','rootfs-critical.sha256','rootfs.requirements']
-        if tf:names+=['android-install.sh','tf-install-worker.sh','tf-storage.sh','tf-stage.sh','payload.sha256']
+    def prepare_payload(self,root,with_rootfs=True):
+        names=['storage-lib.sh','busybox','android-bootchain.sh','mu300-vendor-from-device.sh','rootfs-critical.sha256','rootfs.requirements']
         for n in names:
-            source=root/'desktop'/n if n in ('storage-lib.sh','android-bootchain.sh','bootchain.sh') else payload_file(root,n)
+            source=root/'desktop'/n if n in ('storage-lib.sh','android-bootchain.sh') else payload_file(root,n)
             self.push(source,n)
         if with_rootfs:
-            with payload_rootfs(root,tf=tf) as archive:
-                self.push(archive,'mu300-openwrt.tar.gz')
+            with payload_rootfs(root) as archive:
+                self.push(archive,'mu300-immortalwrt.tar.gz')
         self.shell('chmod 755 '+self.bb+' '+self.p+'/*.sh')
-        if not tf:
-            for n in ('android-image.sh','android-write-part.sh','android-write-free.sh','android-loop.sh'):self.push(root/'desktop'/n,n)
-            self.push(root/'desktop/files/boot/ext4-geometry.sh','ext4-geometry.sh')
-            for p in (root/'desktop/files/boot/repair').rglob('*'):
-                if p.is_file():self.push(p,p.relative_to(root).as_posix())
-            self.shell('chmod -R u+rx '+self.p+'/desktop/files/boot/repair')
+        for n in ('android-image.sh','android-write-part.sh','android-write-free.sh','android-loop.sh'):self.push(root/'desktop'/n,n)
+        self.push(root/'desktop/files/boot/ext4-geometry.sh','ext4-geometry.sh')
+        for p in (root/'desktop/files/boot/repair').rglob('*'):
+            if p.is_file():self.push(p,p.relative_to(root).as_posix())
+        self.shell('chmod -R u+rx '+self.p+'/desktop/files/boot/repair')
         self.run('"$BB" sh "$P/android-bootchain.sh" check')
 
     def live(self):
@@ -419,7 +414,7 @@ if ! cmp -s "$P/misc-linux.bin" "$T/misc-check.bin"; then
     dd if="$T/misc-before.bin" of=/dev/block/by-name/misc bs=1 seek=2048 conv=notrunc,fsync
     exit 1
 fi
-echo 'BOOT-VERIFIED; OpenWrt selected'
+echo 'BOOT-VERIFIED; ImmortalWrt selected'
 ''')
 
 def transaction(path,record):
@@ -435,10 +430,10 @@ def validate_resume(s,r,slot,serial,root_geometry,marker,root_verified=False):
 def resume_payload_id(manifest):
     # Paths, EXE, prompts and upload scripts can change in a repair release.
     # Bind the transaction to actual system/boot content and filesystem tools.
-    layout=manifest.get('magisk_layout',{})
+    payload=manifest.get('payload',{})
     files={}
-    for name in ('boot-linux.img','mu300-openwrt.tar.gz','rootfs-critical.sha256','rootfs.requirements','busybox'):
-        h=manifest['magisk'].get(layout.get(name,name),'')
+    for name in ('boot-linux.img','mu300-immortalwrt.tar.gz','rootfs-critical.sha256','rootfs.requirements','busybox'):
+        h=payload.get(name,'')
         if not re.fullmatch('[a-f0-9]{64}',h):raise ValueError('Incomplete resume payload metadata: '+name)
         files[name]=h
     for name,h in manifest['desktop'].items():
@@ -510,49 +505,15 @@ def check_boot(root):
 def install(args,root,manifest):
     a=Android(args);m=module(root)
     print('Device / 设备:',a.model,'Android',a.slot,'Linux',a.linux)
-    if args.boot_openwrt:
+    if args.boot_immortalwrt:
         helper=importlib.util.spec_from_file_location('desktop_boot_control',root/'desktop/boot_control.py')
         control=importlib.util.module_from_spec(helper);helper.loader.exec_module(control)
         return control.boot_installed_mu300(globals(),a,root)
     s=a.storage()
-    if args.tf:
-        sd=a.shell('if [ -b /dev/block/mmcblk1p1 ]; then echo /dev/block/mmcblk1p1; elif [ -b /dev/block/mmcblk1 ]; then echo /dev/block/mmcblk1; fi').strip()
-        if not sd:raise ValueError('No TF card found; choose an internal-storage method instead')
-        if GUI:GUI.validate_plan(sd,capacity=int(a.shell('cat /sys/class/block/'+sd.rsplit('/',1)[-1]+'/size').strip())*512)
-        confirm('This formats '+sd+'; its existing data will be erased / 会清空所选 TF 分区。')
-        a.prepare_payload(root,tf=True)
-        custom=settings(args,2048,'sd',manifest['kernel'])
-        a.put(custom,'desktop-settings.env')
-        a.push(root/'desktop/configure.sh','desktop-configure.sh')
-        # Custom desktop choices are a private uploaded copy. Neither the
-        # original Magisk scripts nor their ZIP checksums are changed.
-        original=payload_file(root,'android-install.sh').read_text(encoding='utf-8')
-        hook='    . "$P/desktop-configure.sh"\n    desktop_configure "$R"\n'
-        needle='    rm -rf "$M/$os" && mv "$M/$os.new" "$M/$os"'
-        if original.count(needle)!=1:raise ValueError('Unsupported Android installer version')
-        private=original.replace(needle,hook+needle)
-        a.put(private,'android-install.sh')
-        live=a.live()
-        private_boot=boot(root,m,'sd',live,a.slot)
-        a.put(private_boot,'boot-linux.img')
-        a.put(hashlib.sha256(private_boot).hexdigest()+'\n','boot-linux.sha256')
-        replacements={'android-install.sh':hashlib.sha256(private.encode()).hexdigest(),
-                      'boot-linux.img':hashlib.sha256(private_boot).hexdigest(),
-                      'android-bootchain.sh':digest(root/'desktop/android-bootchain.sh'),
-                      'bootchain.sh':digest(root/'desktop/bootchain.sh')}
-        payload=payload_file(root,'payload.sha256').read_text()
-        for name,checksum in replacements.items():
-            payload=re.sub(r'^[a-f0-9]{64}(\s+\*?'+re.escape(name)+r')$',lambda match:checksum+match[1],payload,flags=re.M)
-        a.put(payload,'payload.sha256')
-        a.put(env({'SD_MODE':1,'SD_DEV':sd,'FORMAT':1,'SYNC_BOOTCHAIN':1,'OSES':'openwrt','WIPE_LEGACY':0,'UPDATE':0,'BOOT_OS':'openwrt','DEFAULT_LINUX':1,'BOOT_ATTEMPTS':5,'IMPORT_HOTSPOT':1,'KERNEL':manifest['kernel'],'PWHASH':''}),'mu300-install.env')
-        # The original TF worker handles release, formatting and readback.
-        # Only its desktop upload has custom settings and fresh A/B blocks.
-        a.run('export MU300_TF_BOOTDEV=/dev/block/by-name/boot_'+a.linux+'\n"$BB" sh "$P/tf-install-worker.sh"',**({'effect':'root-tf-write'} if GUI else {}))
-        return Outcome('success','TF installation verified / TF 安装和写入校验已完成。','Reboot the device manually / 请手动重启设备。')
     base=Path(args.backup_dir).expanduser()
     if args.resume:
         record,r,geom=load_resume(args,root,manifest,a,s)
-        confirm('Resume installation into the prepared OpenWrt partition / 继续安装到已准备的 OpenWrt 分区。')
+        confirm('Resume installation into the prepared ImmortalWrt partition / 继续安装到已准备的 ImmortalWrt 分区。')
         bind_resume_package(root,manifest,r,record)
         a.prepare_payload(root)
         return direct_write(a,root,m,manifest,s,geom[1],record,r)
@@ -561,7 +522,7 @@ def install(args,root,manifest):
         if not node:raise ValueError('No existing mu300root to reinstall')
         capacity=int(a.shell('cat /sys/class/block/'+node+'/size').strip())
         if GUI:GUI.validate_plan(node,capacity=capacity*512)
-        confirm('Reinstall erases only the existing OpenWrt partition, including its settings / 会清空原 OpenWrt 分区及设置。')
+        confirm('Reinstall erases only the existing ImmortalWrt partition, including its settings / 会清空原 ImmortalWrt 分区及设置。')
         a.prepare_payload(root)
         return direct_write(a,root,m,manifest,s,capacity)
     # A new partition in a GPT gap never needs to access the encrypted raw
@@ -576,7 +537,7 @@ def install(args,root,manifest):
         shrink_max=(s['SIZE']//2048-2048)//4*4
         maximum=max(free_max,shrink_max)
         print(f'Internal storage / 内置存储: {s["DISK_SIZE"]/2097152:.2f} GiB; GPT unused / 未分配可用: {free_max/1024:.2f} GiB')
-        size=image_size(args.size or input(f'OpenWrt partition GiB / 分区大小 [4], max {maximum/1024:.2f}: ') or '4',maximum)
+        size=image_size(args.size or input(f'ImmortalWrt partition GiB / 分区大小 [4], max {maximum/1024:.2f}: ') or '4',maximum)
         offset=free_root_range(space,size*2048)
         if offset is not None:
             if GUI:GUI.validate_plan('GPT unallocated space',capacity=size*1048576,gap_start=offset)
@@ -591,7 +552,7 @@ def install(args,root,manifest):
     if args.data and is_encrypted:raise ValueError('Encrypted userdata cannot host a bootable image. Choose independent-partition installation.')
     if args.data:
         print("EXPERIMENTAL / 实验性功能：userdata 镜像模式可能破坏 Android 的 F2FS 文件系统。\n"
-              "This mode may damage Android's F2FS filesystem. Prefer TF or an independent internal partition.")
+              "This mode may damage Android's F2FS filesystem. Prefer an independent internal partition.")
         maximum=(s['FREE']//1024-1024-256)
         print(f'Available / 可用: {s["FREE"]/1048576:.2f} GiB; image maximum {maximum/1024:.2f} GiB')
         size=image_size(args.size or input('Image size GiB / 镜像大小 [4]: ') or '4',maximum)
@@ -635,10 +596,10 @@ def install(args,root,manifest):
     identity=':'.join(map(str,(s['CID'],s['NODE'],s['START'],s['SIZE'],target)))
     a.flash(boot(root,m,'install-part',live,a.slot,identity=identity),m.boot_control(live,a.slot))
     print('Offline shrink/install starts after reboot; progress at http://192.168.77.1:8089/progress.txt. / 重启后开始离线安装。')
-    print('First boot may take several minutes or longer; do not interrupt power. After installation it reboots once into OpenWrt. / 首次开机缩容安装通常需数分钟，数据多或闪存慢时更久；完成后自动重启一次进入 OpenWrt，请勿中断。')
+    print('First boot may take several minutes or longer; do not interrupt power. After installation it reboots once into ImmortalWrt. / 首次开机缩容安装通常需数分钟，数据多或闪存慢时更久；完成后自动重启一次进入 ImmortalWrt，请勿中断。')
     a.reboot()
     return Outcome('pending','Payload verified; offline shrink/install is starting / 载荷校验通过，设备将离线缩容并安装。',
-                   'Allow several minutes or longer; it automatically reboots once into OpenWrt. Keep power connected / 首次缩容安装通常需数分钟或更久，完成后自动重启一次进入 OpenWrt，请保持供电。')
+                   'Allow several minutes or longer; it automatically reboots once into ImmortalWrt. Keep power connected / 首次缩容安装通常需数分钟或更久，完成后自动重启一次进入 ImmortalWrt，请保持供电。')
 
 def direct_write(a,root,m,manifest,s,sectors,record=None,r=None):
     node=s['ROOT']
@@ -646,7 +607,7 @@ def direct_write(a,root,m,manifest,s,sectors,record=None,r=None):
     if not verified:
         a.put(settings(a.args,2048,'part',manifest['kernel']),'desktop-settings.env')
         a.run('"$BB" sh "$P/android-image.sh"')
-        checksum=a.shell('sha256sum '+a.t+'/openwrt.ext4.new').split()[0]
+        checksum=a.shell('sha256sum '+a.t+'/immortalwrt.ext4.new').split()[0]
         a.run('"$BB" sh "$P/android-write-part.sh" /dev/block/'+node+' '+s['CID']+' '+str(sectors)+' '+checksum,**({'effect':'root-part-write'} if GUI else {}))
     live=a.live();a.flash(boot(root,m,'part',live,a.slot),m.boot_control(live,a.slot))
     if record:r['state']='installed';transaction(record,r)
@@ -660,7 +621,7 @@ def free_write(a,root,m,manifest,s,space,offset,sectors):
         a.put(data,name)
     a.put(settings(a.args,2048,'part',manifest['kernel']),'desktop-settings.env')
     a.run('"$BB" sh "$P/android-image.sh"')
-    checksum=a.shell('sha256sum '+a.t+'/openwrt.ext4.new').split()[0]
+    checksum=a.shell('sha256sum '+a.t+'/immortalwrt.ext4.new').split()[0]
     if not re.fullmatch('[a-f0-9]{64}',checksum):raise ValueError('Invalid image checksum')
     disk='/dev/block/'+_storage.disk_node(s['NODE'])
     a.run('"$BB" sh "$P/android-write-free.sh" '+env_args([
@@ -695,7 +656,7 @@ def ssh_exec(c,command,timeout=1800):
 
 def ssh_read_exact(c,command,size):
     # SSH transports binary data directly. Keep diagnostic stderr separate;
-    # minimal OpenWrt images need not provide od/hexdump or another encoder.
+    # minimal ImmortalWrt images need not provide od/hexdump or another encoder.
     _,out,err=c.exec_command(command,timeout=30)
     data=out.read();detail=err.read().decode(errors='replace').strip()
     rc=out.channel.recv_exit_status()
@@ -741,7 +702,7 @@ def update(args,root):
 def main(argv=None):
     p=argparse.ArgumentParser(description=__doc__)
     actions=p.add_mutually_exclusive_group()
-    for n in ('tf','data','part','reinstall-part','resume','update','boot-openwrt','check','check-boot','check-rootfs','check-resume','probe'):
+    for n in ('data','part','reinstall-part','resume','update','boot-immortalwrt','check','check-boot','check-rootfs','check-resume','probe'):
         help_text = 'EXPERIMENTAL userdata image: may damage Android F2FS; unencrypted data only' if n=='data' else None
         actions.add_argument('--'+n,action='store_true',help=help_text)
     pause=p.add_mutually_exclusive_group()
@@ -754,11 +715,11 @@ def main(argv=None):
     print('MU300 desktop package verified; kernel',manifest['kernel'])
     if args.check:return Outcome('checked','Package checksums passed / 安装包校验通过。')
     if args.check_rootfs:
-        before=digest(payload_file(root,'mu300-openwrt.tar.gz'))
+        before=digest(payload_file(root,'mu300-immortalwrt.tar.gz'))
         with payload_rootfs(root) as archive:
             with tarfile.open(archive) as tar:
                 print('Desktop rootfs prepared and readable:',len(tar.getmembers()),'members (no device access)')
-        if digest(payload_file(root,'mu300-openwrt.tar.gz'))!=before:raise ValueError('Shared rootfs changed during preparation')
+        if digest(payload_file(root,'mu300-immortalwrt.tar.gz'))!=before:raise ValueError('Shared rootfs changed during preparation')
         return Outcome('checked','Shared rootfs preparation passed / 共享 rootfs 准备检查通过。')
     if args.check_boot:
         check_boot(root);return Outcome('checked','Desktop boot construction passed / 桌面启动镜像构建检查通过。')
@@ -782,11 +743,11 @@ def main(argv=None):
                           'dtb_bytes':len(dt),'dtb_sha256':hashlib.sha256(dt).hexdigest(),
                           'device_writes':False},ensure_ascii=False,indent=2))
         return Outcome('checked','Read-only device preflight passed / 设备只读预检通过。')
-    if not any(getattr(args,n) for n in ('tf','data','part','reinstall_part','resume','update','boot_openwrt')):
-        choices=('tf','data','part','reinstall_part','resume','update','boot_openwrt')
-        print('1 TF card / TF 卡\n2 Userdata image [EXPERIMENTAL] / userdata 镜像【实验性：可能损坏 Android F2FS】\n3 Independent internal partition / 独立内置分区\n4 Reinstall internal system / 重装独立分区\n5 Resume after Android reset / 重置后续装\n6 Update OpenWrt / 更新\n7 Boot OpenWrt once / 临时启动 OpenWrt（启动异常可修复，无需重装）')
-        selected=input('Choose / 选择 [1]: ').strip() or '1'
-        if selected not in tuple(map(str,range(1,8))):raise ValueError('Invalid menu choice')
+    if not any(getattr(args,n) for n in ('data','part','reinstall_part','resume','update','boot_immortalwrt')):
+        choices=('data','part','reinstall_part','resume','update','boot_immortalwrt')
+        print('1 Userdata image [EXPERIMENTAL] / userdata 镜像【实验性：可能损坏 Android F2FS】\n2 Independent internal partition / 独立内置分区\n3 Reinstall internal system / 重装独立分区\n4 Resume after Android reset / 重置后续装\n5 Update ImmortalWrt / 更新\n6 Boot ImmortalWrt once / 临时启动 ImmortalWrt（启动异常可修复，无需重装）')
+        selected=input('Choose / 选择 [2]: ').strip() or '2'
+        if selected not in tuple(map(str,range(1,7))):raise ValueError('Invalid menu choice')
         setattr(args,choices[int(selected)-1],True)
     if args.update:return update(args,root)
     return install(args,root,manifest)

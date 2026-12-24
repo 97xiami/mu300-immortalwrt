@@ -69,9 +69,6 @@ def prepare(adb, boot_id, *, notify=None, boundary=None, timeout=120):
             adb.shell('setprop sys.usb.config '+shlex.quote(target), root=True, timeout=min(10, timeout))
         except (ConnectionError, OSError, TimeoutError, subprocess.TimeoutExpired) as error:
             last_error = error
-        driver = getattr(adb, 'driver', None)
-        if driver is not None:
-            driver.reset_connection()
         while time.monotonic() < deadline:
             check()
             try:

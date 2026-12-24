@@ -1,8 +1,7 @@
-"""Bind the compatibility CLI to the same family resources as the GUI host."""
+"""Bind the MU300 compatibility CLI to the same resources as the GUI host."""
 from pathlib import Path
 from . import storage
 from .model_compat import confirm_mu300_cli
-from .package import e5_profile, hotspot_name
 
 
 def boot_once(root, args):
@@ -17,11 +16,9 @@ def boot_once(root, args):
     from .ssh_runtime import load_ssh
     root = Path(root).resolve()
     if sys.platform == 'win32':
-        directory = Path(os.environ.get('LOCALAPPDATA', str(Path.home()))) / 'OpenWrt-Installer'
-    elif sys.platform == 'darwin':
-        directory = Path.home()/'Library/Application Support/OpenWrt-Installer'
+        directory = Path(os.environ.get('LOCALAPPDATA', str(Path.home()))) / 'ImmortalWrt-Installer'
     else:
-        directory = Path.home()/'.local/share/OpenWrt-Installer'
+        directory = Path(os.environ.get('XDG_DATA_HOME', str(Path.home()/'.local/share'))) / 'ImmortalWrt-Installer'
     load_ssh()
     service = Service(root, Store(directory), io.StringIO())
     def dispatch(command, params):
@@ -76,16 +73,11 @@ def boot_once(root, args):
 def bind(module, root):
     root=Path(root).resolve()
     module.GUI=None
-    if (root/'desktop/manifest.json').is_file():
-        module.package_root=lambda:root
-        module._storage=storage
-        module.android_profile=confirm_mu300_cli
-        original = module.install
-        module.install = lambda args, *a, **kw: boot_once(root,args) if getattr(args,'boot_openwrt',False) else original(args,*a,**kw)
-        return 'mu300'
-    module.B,module.F,module.SCRIPTS=str(root),str(root/'files'),str(root/'scripts')
-    module.package_profile=lambda:e5_profile(root)
-    module.storage_api=lambda:vars(storage)
-    module.default_hotspot_name=lambda:hotspot_name(e5_profile(root)['profile'])
-    module.boot_openwrt=lambda args:boot_once(root,args)
-    return 'e5'
+    if not (root/'desktop/manifest.json').is_file():
+        raise ValueError('Only MU300 packages are supported; E5 packages were removed / 仅支持 MU300 安装包，已移除 E5 支持')
+    module.package_root=lambda:root
+    module._storage=storage
+    module.android_profile=confirm_mu300_cli
+    original = module.install
+    module.install = lambda args, *a, **kw: boot_once(root,args) if getattr(args,'boot_immortalwrt',False) else original(args,*a,**kw)
+    return 'mu300'

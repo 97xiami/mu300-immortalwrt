@@ -6,7 +6,7 @@
 # nothing the host ever sees. So they are loaded here, once userspace is up and the gadget is long since bound.
 # sipa-dele is deliberately not in that list: it has to come after the modem, not with it (see below).
 M=/lib/modules/$(uname -r)
-# Also covers non-OpenWrt roots; the loader is serialized and idempotent.
+# Also covers non-ImmortalWrt roots; the loader is serialized and idempotent.
 /opt/mu300/bin/cpu-voltage-platform load || echo 'CPU driver load failed'
 # Mainline: retain the factory virtual sensor, trip points and CPU cooling maps.
 # Vendor 5.4 keeps its own implementation. Missing/failed module leaves the
@@ -42,7 +42,7 @@ fi
 # is [permanent] so it cannot be reloaded. sipa-dele-start waits for the modem first; in the background, since
 # that takes about a minute and everything below it here (Wi-Fi, the GPU, the sound card) must not wait for the
 # modem to finish booting. See that script and docs/FINDINGS.md 13f.
-# Both places: OpenWrt keeps the modules flat in $M, the Ubuntu image under $M/extra. Looking only in $M meant
+# Both places: ImmortalWrt keeps the modules flat in $M, the Ubuntu image under $M/extra. Looking only in $M meant
 # the delegate was never started on Ubuntu, and Ubuntu had no mobile data downlink at all.
 if { [ -f "$M/sipa-dele.ko" ] || [ -f "$M/extra/sipa-dele.ko" ]; } && ! grep -q '^sipa_dele ' /proc/modules; then
     if [ -f /etc/openwrt_release ]; then

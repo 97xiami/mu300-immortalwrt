@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Pack the proprietary files pulled from the user's own device into an overlay tarball for a prebuilt root filesystem.
+"""Pack the proprietary files pulled from the user's own device into an overlay tarball for an ImmortalWrt root.
 
-The published images contain no vendor files; install.sh builds this overlay on the host and android-install.sh
-unpacks it over the system. The layout matches rootfs/assemble.sh and openwrt/build-rootfs.sh:
-  firmware/            -> usr/lib/firmware (Ubuntu) or lib/firmware (OpenWrt)
+The published images contain no vendor files; this tool packs the user's own firmware/Android subset into an
+overlay tarball that can be unpacked over an assembled ImmortalWrt root. The layout matches
+immortalwrt/build-rootfs.sh:
+  firmware/            -> lib/firmware
   android-subset/      -> opt/mu300/android (dev/__properties__ becomes dev-properties)
   android-gpu-subset/  -> opt/mu300/android (files already taken from android-subset win)
 
@@ -34,7 +35,7 @@ def add_bytes(tar, arc, data, seen, mode=0o644):
 
 def add_dir(tar, arc, seen, keep):
     """directory entries for arc, but none for its first `keep` components: those exist in the system already, and
-    an entry for one of them could replace it - Ubuntu's lib is a link to usr/lib"""
+    an entry for one of them could replace it"""
     parts = arc.split('/')
     for i in range(keep + 1, len(parts) + 1):
         d = '/'.join(parts[:i])
@@ -46,25 +47,18 @@ def add_dir(tar, arc, seen, keep):
         tar.addfile(info)
 
 
-def add_kernel_bundle(tar, bundle: Path, os_name, seen):
-    """the modules of another kernel (an unpacked mu300-kernel-6.18.tar.gz), laid out as mu300-update installs
-    them: Ubuntu under lib/modules/<release>/extra (depmod on the device indexes them), OpenWrt flat (it loads
-    them by path)"""
+def add_kernel_bundle(tar, bundle: Path, seen):
+    """the modules of a kernel build (an unpacked mu300-kernel-6.18.tar.gz), laid out flat as
+    immortalwrt/build-rootfs.sh installs them: /lib/modules/<release>/*.ko plus the built-in indexes"""
     krel = (bundle / 'kernel.release').read_text().strip()
     kos = sorted((bundle / 'modules').glob('*.ko'))
-    # the real path: in Ubuntu lib is a link to usr/lib, in OpenWrt a directory
-    parent = 'usr/lib/modules' if os_name == 'ubuntu' else 'lib/modules'
-    base = f'{parent}/{krel}'
-    sub = f'{base}/extra' if os_name == 'ubuntu' else base
-    add_dir(tar, sub, seen, keep=len(parent.split('/')))
+    base = f'lib/modules/{krel}'
+    add_dir(tar, base, seen, keep=2)
     for ko in kos:
-        add_bytes(tar, f'{sub}/{ko.name}', ko.read_bytes(), seen)
-    if os_name == 'ubuntu':
-        for f in ('modules.builtin', 'modules.builtin.modinfo'):
-            if (bundle / f).is_file():
-                add_bytes(tar, f'{base}/{f}', (bundle / f).read_bytes(), seen)
-        # the index (modules.dep): wifi-start runs depmod early in every boot
-        add_bytes(tar, f'{base}/modules.order', b'', seen)
+        add_bytes(tar, f'{base}/{ko.name}', ko.read_bytes(), seen)
+    for f in ('modules.builtin', 'modules.builtin.modinfo'):
+        if (bundle / f).is_file():
+            add_bytes(tar, f'{base}/{f}', (bundle / f).read_bytes(), seen)
     return krel, len(kos)
 
 
@@ -139,7 +133,7 @@ def add_members(tar, src: Path, dest: str, seen: set, rename=None):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('--os', required=True, choices=['ubuntu', 'openwrt'])
+    ap.add_argument('--os', default='immortalwrt', choices=['immortalwrt'], help='ImmortalWrt only')
     ap.add_argument('--firmware', type=Path)
     ap.add_argument('--android-subset', type=Path, required=True)
     ap.add_argument('--gpu-subset', type=Path)
@@ -162,7 +156,7 @@ def main():
     seen = set()
     with tarfile.open(a.out, 'w:gz', format=tarfile.GNU_FORMAT) as tar:
         if a.firmware and a.firmware.is_dir():
-            add_tree(tar, a.firmware, 'usr/lib/firmware' if a.os == 'ubuntu' else 'lib/firmware', seen)
+            add_tree(tar, a.firmware, 'lib/firmware', seen)
         # a subset built on Windows keeps the device data in windows-source.tar.gz: its tree is missing
         # every name that file system cannot store (the property area) and every file mode, so take the
         # whole subset from the archive instead of walking it
@@ -173,7 +167,7 @@ def main():
         if a.gpu_subset and a.gpu_subset.is_dir():
             add_tree(tar, a.gpu_subset, 'opt/mu300/android', seen, gpu)
         if a.kernel_bundle:
-            krel, n = add_kernel_bundle(tar, a.kernel_bundle, a.os, seen)
+            krel, n = add_kernel_bundle(tar, a.kernel_bundle, seen)
             print(f'{a.out}: {n} modules for {krel}')
     print(f'{a.out}: {len(seen)} entries')
 

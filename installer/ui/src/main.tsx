@@ -10,10 +10,8 @@ import {Dialog, DialogContent, DialogDescription, DialogTitle} from './component
 import {SupportDialog, SupportInfo, type RepositoryId} from './components/support';
 import {helpStrings} from './help-i18n';
 import {operationStageLabel, rootHelp, strings, type Language} from './i18n';
-import {android, gib, native, request, stateGroup, subscribe, type AdbConnection, type Device, type Package, type ResetPrompt, type ModelPrompt, type Transaction, type Transfer} from './protocol';
+import {gib, native, request, stateGroup, subscribe, type AdbConnection, type Device, type Package, type ResetPrompt, type ModelPrompt, type Transaction, type Transfer} from './protocol';
 import './style.css';
-import {MobileTools} from './components/mobile-tools';
-import {MobilePreferences} from './components/mobile-preferences';
 import {RecordManager} from './components/record-manager';
 import {SpaceOverview} from './components/space-overview';
 
@@ -28,7 +26,7 @@ function App() {
     return saved === 'light' || saved === 'dark' ? saved : 'system';
   });
   const t = strings[lang];
-  const packageLabel=android?(lang==='zh'?'选择完整 ZIP':'Select release ZIP'):t.choosePackage;
+  const packageLabel=t.choosePackage;
   const help = helpStrings[lang];
   const [helpOpen, setHelpOpen] = useState(false);
   const [guideOpen, setGuideOpen] = useState(false);
@@ -36,7 +34,6 @@ function App() {
   const [pendingGuide, setPendingGuide] = useState(false);
   const [helpTopic, setHelpTopic] = useState('start');
   const [view, setView] = useState<View>('home');
-  const [sidebarOpen,setSidebarOpen]=useState(false);
   const [pkg, setPkg] = useState<Package>();
   const [path, setPath] = useState('');
   const [devices, setDevices] = useState<Device[]>([]);
@@ -56,14 +53,12 @@ function App() {
   const [grow, setGrow] = useState(true);
   useEffect(() => setRepairBoot(false), [serial, pkg?.path]);
   const [shrinkMode, setShrinkMode] = useState('prefer-online');
-  const [host, setHost] = useState('192.168.9.1');
+  const [host, setHost] = useState('192.168.77.1');
   const [password, setPassword] = useState('');
   const [accepted, setAccepted] = useState(false);
-  const [nvInput, setNvInput] = useState('');
   const [onlineInput, setOnlineInput] = useState('');
   const [onlineDismissed, setOnlineDismissed] = useState(false);
   useEffect(() => {setOnlineInput('');setOnlineDismissed(false);}, [tx?.online_fallback?.nonce]);
-  const [nvDismissed, setNvDismissed] = useState(false);
   const [resetPrompt, setResetPrompt] = useState<ResetPrompt>();
   const [resetInput,setResetInput] = useState('');
   const [expandDismissed,setExpandDismissed] = useState(false);
@@ -71,7 +66,6 @@ function App() {
   const [modelPrompt, setModelPrompt] = useState<ModelPrompt>();
   const [modelInput, setModelInput] = useState('');
   const [modelPendingReset, setModelPendingReset] = useState<string>();
-  useEffect(() => {setNvDismissed(false);setNvInput('');}, [tx?.nv_recovery?.nonce]);
   const [busy, setBusy] = useState(false);
   const [restartPending, setRestartPending] = useState(false);
   const [logs, setLogs] = useState<string[]>([]);
@@ -104,11 +98,11 @@ function App() {
       lastTransaction.current = key;
       if (!['completed','failed','cancelled'].includes(next.status)) setSince(Date.now());
       setTransfer(undefined);
-      const label = next.choices.method === 'uninstall' && next.stage === 'plan' ? t.uninstallPlanReady : next.stage === 'openwrt_boot' && next.choices.method === 'update' ? next.details?.connection_state === 'reconnecting' ? t.updateReconnecting : t.updateReboot : t.stages[next.stage as keyof typeof t.stages] || next.stage;
+      const label = next.choices.method === 'uninstall' && next.stage === 'plan' ? t.uninstallPlanReady : next.stage === 'immortalwrt_boot' && next.choices.method === 'update' ? next.details?.connection_state === 'reconnecting' ? t.updateReconnecting : t.updateReboot : t.stages[next.stage as keyof typeof t.stages] || next.stage;
       append(label);
       if (announce) {
         const options = {id: 'installation-status', description: next.error?.message ||
-          (next.stage === 'openwrt_boot' && next.status.startsWith('waiting') ? (next.details?.verification_error || (next.choices.method === 'update' ? t.updateRebootDesc : next.details?.boot_confirmed ? t.bootConfirmed : next.details?.reboot_manually !== false ? t.rebootManual : t.rebootAutomatic)) : '') ||
+          (next.stage === 'immortalwrt_boot' && next.status.startsWith('waiting') ? (next.details?.verification_error || (next.choices.method === 'update' ? t.updateRebootDesc : next.details?.boot_confirmed ? t.bootConfirmed : next.details?.reboot_manually !== false ? t.rebootManual : t.rebootAutomatic)) : '') ||
           (next.status === 'ready' ? t.readyStatus : (t as unknown as Record<string, string>)[next.status]), duration: next.status === 'failed' ? Infinity : 5000};
         if (next.status === 'failed') toast.error(label, options);
         else if (next.status === 'completed') toast.success(next.choices.method === 'expand' ? t.expandSuccess : next.choices.method === 'uninstall' ? t.successUninstall : next.choices.method === 'boot' ? t.successBoot : next.choices.method === 'update' ? t.successUpdate : t.success, options);
@@ -117,9 +111,9 @@ function App() {
         else toast.message(label, options);
       }
     }
-    if (next.stage === 'openwrt_boot' && verificationTransaction.current !== next.id) {
+    if (next.stage === 'immortalwrt_boot' && verificationTransaction.current !== next.id) {
       verificationTransaction.current = next.id;
-      setHost(next.details?.host || next.choices.host || (next.package.adapter === 'e5' ? '192.168.9.1' : '192.168.77.1'));
+      setHost(next.details?.host || next.choices.host || '192.168.77.1');
     }
     setTx(next);
   }, [append, t]);
@@ -135,7 +129,7 @@ function App() {
       }
       return value;
     } catch (e) {if (notice !== undefined) toast.dismiss(notice); reportError(String(e)); return undefined;}
-    finally {pending.current--; setBusy(pending.current > 0);if (android && pending.current === 0) toast.dismiss('mobile-import');}
+    finally {pending.current--; setBusy(pending.current > 0);}
   };
   const rebootDevice = async () => {
     if (!tx || restartPending) return;
@@ -168,10 +162,6 @@ function App() {
       if (event.type === 'transaction') {
         const next = event.data as Transaction;
         acceptTransaction(next);
-      } else if (event.type === 'import_progress') {
-        const data = event.data as {done:number;total:number;path:string};
-        if (data.total > 0 && data.done >= data.total) toast.dismiss('mobile-import');
-        else toast.loading((lang === 'zh' ? '正在导入 ' : 'Importing ') + gib(data.done) + (data.total > 0 ? ' / '+gib(data.total) : ''), {id:'mobile-import'});
       }
       else if (event.type === 'transfer') setTransfer(event.data as Transfer);
       else if (event.type === 'activity') setTransfer(undefined);
@@ -179,9 +169,6 @@ function App() {
         const notice = event.data as {code:string; label?:string};
         if (notice.code === 'adb_authorization') {
           toast.info(lang === 'zh' ? '请在目标设备上允许当前控制端的 ADB 调试授权，然后刷新设备。' : 'Authorize this control device’s ADB key on the target, then refresh devices.');
-        } else if (notice.code === 'recovery_import_cleanup') {
-          const message=lang==='zh'?'记录已导入，临时解压目录未能清理。':'Record imported; temporary extraction could not be removed.';
-          toast.warning(message);append(message);
         } else if (notice.code === 'uninstall_journal_recovery') {
           toast.info(t.uninstallJournalRecovery, {id:'uninstall-journal', duration:12000});
           append(t.uninstallJournalRecovery);
@@ -216,22 +203,19 @@ function App() {
         setPath(hello.active.package.path);setSerial(hello.active.device.serial);return;
       }
       const guide = !hello.transactions.length && !localStorage.getItem('onboarding-v1');
-      const welcome=!android||!sessionStorage.getItem('android-support-session-v1');
-      if(android&&welcome)sessionStorage.setItem('android-support-session-v1','shown');
-      setPendingGuide(welcome&&guide);
-      if(welcome)setSupportOpen(true);
-      else if(guide)setGuideOpen(true);
+      setPendingGuide(guide);
+      setSupportOpen(true);
     });
   }, []);
   const verify = async (folder = path) => {
     setPkg(undefined); setDevice(undefined);
     const p = await task(() => request<Package>('package', {path: folder}), t.verified);
-    if (p) {setPkg(p); setPath(p.path); setHost(p.adapter === 'e5' ? '192.168.9.1' : '192.168.77.1'); append(t.verified);}
+    if (p) {setPkg(p); setPath(p.path); setHost('192.168.77.1'); append(t.verified);}
   };
   const refresh = async () => {
     setDevice(undefined);
     setDevicesLoaded(false);
-    const values = await task(async () => {if (android) await request('usb_permission_retry');return request<Device[]>('devices');});
+    const values = await task(() => request<Device[]>('devices'));
     if (values) {
       setDevices(values); setDevicesLoaded(true);
       if (values.length === 1) {setSerial(values[0].serial); if (values[0].serial !== serial) setDevice(undefined);}
@@ -285,18 +269,14 @@ function App() {
     }
     if (value) {setResetPrompt(undefined); setPlanOrigin(view); acceptTransaction(value); setView('plan'); setAccepted(false);}
   };
-  const start = async (command: string, record = tx, nvConfirmation = '') => {
+  const start = async (command: string, record = tx) => {
     if (!record) return;
-    const value = await task(() => request<Transaction>(command, {transaction: record.id, confirmed: command === 'start', nv_confirmation:nvConfirmation, nv_nonce:record.nv_recovery?.nonce, password, serial: command !== 'start' && ['uninstall','expand'].includes(record.choices.method) ? reconnectSerial || undefined : undefined, path: pkg?.path || path}));
+    const value = await task(() => request<Transaction>(command, {transaction: record.id, confirmed: command === 'start', password, serial: command !== 'start' && ['uninstall','expand'].includes(record.choices.method) ? reconnectSerial || undefined : undefined, path: pkg?.path || path}));
     if (value) {acceptTransaction(value); setView('progress'); setLogOpen(true); setSince(Date.now()); setTransfer(undefined);}
   };
   const continueRecord = async (record: Transaction) => {
     if (record.expand_reset_offer?.state === 'awaiting') {acceptTransaction(record,false);setView('progress');setExpandDismissed(false);setResetInput('');return;}
     if (record.online_fallback?.state === 'awaiting') {acceptTransaction(record,false);setView('progress');setOnlineDismissed(false);return;}
-    if (record.nv_recovery?.state === 'awaiting') {
-      acceptTransaction(record, false); setView('progress'); setLogOpen(true);
-      setNvDismissed(false); setNvInput(''); return;
-    }
     if (record.status === 'ready') {
       acceptTransaction(record, false); setPlanOrigin('resume'); setAccepted(false); setView('plan');
     } else await start('resume', record);
@@ -309,7 +289,7 @@ function App() {
     }, t.exportedBackup);
   };
   const diagnosticText = async () => tx ? (await request<{text:string}>('diagnostics', {transaction:tx.id})).text : logs.join('\n');
-  const copyText = async (text:string) => {if (android) await native('copy_text',{text});else await navigator.clipboard.writeText(text);};
+  const copyText = async (text:string) => {await navigator.clipboard.writeText(text);};
   const copyDiagnostics = () => task(async () => copyText(await diagnosticText()), t.copied);
   const exportLogs = async () => {
     await task(async () => {const target = await native('save_log');
@@ -317,13 +297,13 @@ function App() {
       return invoke('write_log', {path: target, text: await diagnosticText()});
     }, t.exportedLog);
   };
-  const choosePackage = async (directory = false) => {
-    const folder = await task(() => native(directory ? 'pick_package_directory' : 'pick_package'));
+  const choosePackage = async () => {
+    const folder = await task(() => native('pick_package'));
     if (folder) {setPath(folder); await verify(folder);}
   };
   const openData = () => task(() => native('open_data'), t.openedData);
   const statusLabel = (status: string) => status === 'ready' ? t.readyStatus : (t as unknown as Record<string, string>)[status] || status;
-  const stageLabel = (stage: string, method = tx?.choices.method) => stage === 'expand_android_prepare' ? t.expandAndroidPrepare : stage === 'expand_prepare' ? t.expandPrepare : stage === 'expand_offline' ? t.expandWaiting : stage === 'expand_format' ? t.expandFormat : stage === 'boot_repair_backup' ? t.bootRepairBackup : stage === 'boot_repair_write' ? t.bootRepairWrite : stage === 'nv_recovery' ? t.nvRecovery : operationStageLabel(t, stage, method);
+  const stageLabel = (stage: string, method = tx?.choices.method) => stage === 'expand_android_prepare' ? t.expandAndroidPrepare : stage === 'expand_prepare' ? t.expandPrepare : stage === 'expand_offline' ? t.expandWaiting : stage === 'expand_format' ? t.expandFormat : stage === 'boot_repair_backup' ? t.bootRepairBackup : stage === 'boot_repair_write' ? t.bootRepairWrite : operationStageLabel(t, stage, method);
   const current = stateGroup(['plan','progress'].includes(view) ? tx?.stage || 'plan' : 'plan');
   useEffect(() => {
     const list = stepperRef.current;
@@ -341,10 +321,9 @@ function App() {
   }, [current, lang]);
   const waitingExpand = tx?.status === 'waiting_user' && tx?.expand_reset_offer?.state === 'awaiting';
   const waitingOnline = tx?.online_fallback?.state === 'awaiting';
-  const waitingNV = tx?.status === 'waiting_user' && tx?.stage === 'nv_recovery' && tx.nv_recovery?.state === 'awaiting';
   const active = tx && !waitingExpand && ['running', 'waiting_device', 'waiting_user'].includes(tx.status);
   const openHelp = useCallback(() => {
-    setHelpTopic((view==='advanced'&&method==='expand'||['plan','progress'].includes(view)&&tx?.choices.method==='expand')?'expand':view === 'advanced' && method === 'uninstall' || ['plan','progress'].includes(view) && tx?.choices.method === 'uninstall' ? 'uninstall' : view === 'resume' || view === 'progress' && (['failed','completed'].includes(tx?.status || '') || tx?.stage === 'openwrt_boot') ? 'recovery' : view === 'progress' && ['android_boot','android_setup'].includes(tx?.stage || '') ? 'reset' : view === 'progress' && tx?.status.startsWith('waiting') ? 'faq' : view === 'plan' ? 'storage' : view === 'home' ? 'start' : 'purpose');
+    setHelpTopic((view==='advanced'&&method==='expand'||['plan','progress'].includes(view)&&tx?.choices.method==='expand')?'expand':view === 'advanced' && method === 'uninstall' || ['plan','progress'].includes(view) && tx?.choices.method === 'uninstall' ? 'uninstall' : view === 'resume' || view === 'progress' && (['failed','completed'].includes(tx?.status || '') || tx?.stage === 'immortalwrt_boot') ? 'recovery' : view === 'progress' && ['android_boot','android_setup'].includes(tx?.stage || '') ? 'reset' : view === 'progress' && tx?.status.startsWith('waiting') ? 'faq' : view === 'plan' ? 'storage' : view === 'home' ? 'start' : 'purpose');
     setGuideOpen(false); setHelpOpen(true);
   }, [view, method, tx?.choices.method, tx?.status, tx?.stage]);
   const showGuide = () => {setHelpOpen(false); setGuideOpen(true);};
@@ -374,10 +353,10 @@ function App() {
     {id:'boot', icon:Usb, title:t.boot, description:t.bootDesc},
     {id:'advanced', icon:Settings2, title:t.advanced, description:t.advancedDesc},
   ] as const;
-  const impact = tx?.choices.method === 'expand' ? tx.plan.wipe ? t.expandWipe : t.expandPreserve : tx?.choices.method === 'uninstall' ? (tx.plan.wipe ? t.uninstallWipe : tx.plan.data_action === 'grow-android-f2fs' ? t.uninstallPreserveAndroid : tx.plan.data_action?.startsWith('grow-') ? t.uninstallPreserve : t.uninstallKeep) : tx?.plan.wipe ? t.wipe : tx?.choices.method === 'tf' ? t.tfErase : tx?.choices.method === 'reinstall' ? t.reinstallErase : tx?.choices.method === 'image' ? t.imageImpact : tx?.choices.method === 'update' ? t.updateImpact : tx?.choices.method === 'boot' ? tx.plan.boot_check?.required ? t.bootRepairImpact : t.bootImpact : t.preserve;
+  const impact = tx?.choices.method === 'expand' ? tx.plan.wipe ? t.expandWipe : t.expandPreserve : tx?.choices.method === 'uninstall' ? (tx.plan.wipe ? t.uninstallWipe : tx.plan.data_action === 'grow-android-f2fs' ? t.uninstallPreserveAndroid : tx.plan.data_action?.startsWith('grow-') ? t.uninstallPreserve : t.uninstallKeep) : tx?.plan.wipe ? t.wipe : tx?.choices.method === 'reinstall' ? t.reinstallErase : tx?.choices.method === 'image' ? t.imageImpact : tx?.choices.method === 'update' ? t.updateImpact : tx?.choices.method === 'boot' ? tx.plan.boot_check?.required ? t.bootRepairImpact : t.bootImpact : t.preserve;
   const impactNotice = tx && <div className={'alert ' + (tx.plan.wipe || tx.plan.experimental || tx.choices.method === 'uninstall' ? 'danger' : '')}><CircleAlert size={20}/><div><strong>{t.impact}</strong><p>{impact}</p>{tx.plan.experimental && <p>{t.experimental}</p>}</div></div>;
-  const waitingForOpenwrt = tx?.stage === 'openwrt_boot' && tx.status.startsWith('waiting') && !tx.unsafe;
-  const manualRestart = waitingForOpenwrt && tx?.details?.reboot_manually !== false;
+  const waitingForImmortalWrt = tx?.stage === 'immortalwrt_boot' && tx.status.startsWith('waiting') && !tx.unsafe;
+  const manualRestart = waitingForImmortalWrt && tx?.details?.reboot_manually !== false;
   const waitingForAndroid = tx?.status.startsWith('waiting') && !tx.unsafe && ['expand_offline','uninstall_offline','android_boot','android_setup','usb_debugging','debug_authorization','magisk','root_permission'].includes(tx.stage);
   const wirelessControls = (reconnectOnly = false) => <details className="wireless-adb" open={reconnectOnly ? true : undefined}>
     <summary><Wifi size={15}/>{t.wirelessTitle}</summary>
@@ -387,57 +366,35 @@ function App() {
     </div><p className="device-hint">{t.wirelessHelp}</p>
     {!reconnectOnly && devices.some(d => d.serial === serial && d.wireless) && <p className="device-hint wireless-target">{t.wirelessTarget}: <code>{serial}</code></p>}
   </details>;
-  const mobileSteps = (tx?.choices.method==='expand'&&['plan','progress'].includes(view)||view==='advanced'&&method==='expand')?t.expandSteps:(tx?.choices.method==='uninstall'&&['plan','progress'].includes(view)||view==='advanced'&&method==='uninstall')?t.uninstallSteps:t.steps;
-  useEffect(()=>{
-    if(!android)return;
-    const home=()=>{
-      if(busy||active)return;
-      void navigate('home');
-      requestAnimationFrame(()=>document.querySelector('main')?.scrollTo({top:0}));
-    };
-    const back=(event:Event)=>{
-      if(busy||active||view!=='home') {
-        event.preventDefault();
-        home();
-      }
-    };
-    window.addEventListener('openwrt:installer-home',home);
-    window.addEventListener('openwrt:app-back',back);
-    return()=>{
-      window.removeEventListener('openwrt:installer-home',home);
-      window.removeEventListener('openwrt:app-back',back);
-    };
-  },[busy,active,view]);
-  useEffect(()=>{if(android)document.documentElement.dataset.mobileBusy=String(busy||!!active);return()=>{if(android)delete document.documentElement.dataset.mobileBusy;};},[busy,active]);
   return <div className="app-shell" data-view={view}>
     <header><div className="brand"><div className="brand-icon"><HardDrive size={20}/></div><div><strong>{t.title}</strong><small>{t.subtitle}</small></div></div>
-      {android?<MobilePreferences language={lang} onLanguage={setLang} theme={theme} onTheme={setTheme} onHelp={openHelp} onAbout={()=>setSidebarOpen(true)}/>:<>      <div className="preferences"><label className="sr-only" htmlFor="language">{t.language}</label><select id="language" value={lang} onChange={e => setLang(e.target.value as Language)}><option value="zh">中文</option><option value="en">English</option></select>
+      <div className="preferences"><label className="sr-only" htmlFor="language">{t.language}</label><select id="language" value={lang} onChange={e => setLang(e.target.value as Language)}><option value="zh">中文</option><option value="en">English</option></select>
         {theme === 'dark' ? <Moon size={16}/> : theme === 'light' ? <Sun size={16}/> : <Monitor size={16}/>}
-        <label className="sr-only" htmlFor="theme">{t.theme}</label><select id="theme" value={theme} onChange={e => setTheme(e.target.value as typeof theme)}><option value="system">{t.system}</option><option value="light">{t.light}</option><option value="dark">{t.dark}</option></select><Button variant="ghost" className="help-trigger" onClick={openHelp} aria-label={help.help} title={`${help.help} (F1)`}><CircleHelp size={18}/><span>{help.help}</span></Button></div></>}
+        <label className="sr-only" htmlFor="theme">{t.theme}</label><select id="theme" value={theme} onChange={e => setTheme(e.target.value as typeof theme)}><option value="system">{t.system}</option><option value="light">{t.light}</option><option value="dark">{t.dark}</option></select><Button variant="ghost" className="help-trigger" onClick={openHelp} aria-label={help.help} title={`${help.help} (F1)`}><CircleHelp size={18}/><span>{help.help}</span></Button></div>
     </header>
-    <div className="workspace">{android?<>{!['home','records'].includes(view)&&<div className="mobile-flowbar"><Button variant="ghost" className="mobile-home-action" disabled={busy||!!active} onClick={()=>navigate('home')} aria-label={t.home}><HardDrive size={18}/></Button><details className="mobile-step-details"><summary><span className="mobile-current-step">{current+1}</span><span><strong>{mobileSteps[current]}</strong><small>{current+1} / {mobileSteps.length}</small></span><ChevronDown size={16}/></summary><ol className="stepper" ref={stepperRef}>{mobileSteps.map((name,i)=><li key={name} className={i===current?'current':i<current?'done':''}><span>{i+1}</span><div>{name}</div></li>)}</ol></details></div>}</>:<><aside><button className="nav-home" disabled={busy || !!active} onClick={() => navigate('home')}><HardDrive size={17}/>{t.home}</button>
+    <div className="workspace"><aside><button className="nav-home" disabled={busy || !!active} onClick={() => navigate('home')}><HardDrive size={17}/>{t.home}</button>
       <ol className="stepper" ref={stepperRef}>{(tx?.choices.method === 'expand' && ['plan','progress'].includes(view) || view === 'advanced' && method === 'expand' ? t.expandSteps : tx?.choices.method === 'uninstall' && ['plan','progress'].includes(view) || view === 'advanced' && method === 'uninstall' ? t.uninstallSteps : t.steps).map((name, i) => <li key={name} className={current === i ? 'current' : current > i ? 'done' : ''}><span>{current > i ? <Check size={14}/> : i+1}</span><div>{name}</div></li>)}</ol>
-      <div className="sidebar-bottom" hidden={android&&!sidebarOpen}><SupportInfo language={lang} onCopy={number => task(() => copyText(number), `${t.groupCopied}: ${number}`)} onRepository={openRepository} onSupport={showSupport}/><div className="sidebar-note"><ShieldCheck size={19}/><p>{t.packageHint}</p></div>
+      <div className="sidebar-bottom"><SupportInfo language={lang} onCopy={number => task(() => copyText(number), `${t.groupCopied}: ${number}`)} onRepository={openRepository} onSupport={showSupport}/><div className="sidebar-note"><ShieldCheck size={19}/><p>{t.packageHint}</p></div>
+      <Button variant="ghost" className="data-folder" disabled={busy} onClick={() => void navigate('records')}><FolderOpen size={16}/>{lang === 'zh' ? '安装记录' : 'Records'}</Button>
       <Button variant="ghost" className="data-folder" disabled={busy} onClick={openData}><FolderOpen size={16}/>{t.openData}</Button></div>
-    </aside></>}<main aria-busy={busy} className={waitingForOpenwrt ? 'boot-wait' : undefined}>
+    </aside><main aria-busy={busy} className={waitingForImmortalWrt ? 'boot-wait' : undefined}>
       <div className="busy-track" aria-hidden="true">{busy && <m.div animate={{opacity:reduceMotion ? 1 : [.4,1,.4]}} transition={{duration:1.3,repeat:reduceMotion ? 0 : Infinity}}/>}</div>
       <AnimatePresence initial={false} mode="wait" onExitComplete={() => requestAnimationFrame(() => pageRef.current?.querySelector<HTMLElement>('h1')?.focus({preventScroll:true}))}>
       <m.div key={view} ref={pageRef} className="page" initial={{opacity:0, y:reduceMotion ? 0 : 8}} animate={{opacity:1,y:0}} exit={{opacity:0}} transition={{duration:reduceMotion ? 0 : 0.16, ease:'easeOut'}}>
-      {view === 'home' && <><div className="eyebrow">OPENWRT · {android ? 'ANDROID' : 'DESKTOP'} INSTALLER</div><h1 tabIndex={-1}>{lang === 'zh' ? '你想如何使用 OpenWrt？' : 'What would you like to do?'}</h1><p className="intro">{android ? t.connectMobile : t.connect}</p>
+      {view === 'home' && <><div className="eyebrow">IMMORTALWRT · DESKTOP INSTALLER</div><h1 tabIndex={-1}>{lang === 'zh' ? '你想如何使用 ImmortalWrt？' : 'What would you like to do?'}</h1><p className="intro">{t.connect}</p>
         <div className="guide-callout"><BookOpen size={20}/><div><strong>{help.firstTime}</strong><p>{help.firstTimeDesc}</p></div><Button variant="outline" onClick={showGuide}>{help.guide}<ArrowRight size={15}/></Button></div>
         <div className="purpose-list scroll-area">{purposes.map(({id, icon:Icon, title, description}, index) => <m.button initial={{opacity:0,y:reduceMotion ? 0 : 6}} animate={{opacity:1,y:0}} transition={{delay:reduceMotion ? 0 : index*0.025,duration:0.18}} whileHover={reduceMotion ? undefined : {x:3}} whileTap={reduceMotion ? undefined : {scale:0.992}} key={id} disabled={busy} onClick={() => navigate(id)} className="purpose"><div className="purpose-icon"><Icon size={21}/></div><div><h2>{title}</h2><p>{description}</p></div><ArrowRight size={18}/></m.button>)}</div>
-        {android&&<Button className="records-home-entry" variant="outline" disabled={busy||!!active} onClick={()=>void navigate('records')}><FolderOpen size={17}/>{lang==='zh'?'安装记录管理':'Manage installation records'}</Button>}
       </>}
       {['install','update','boot','advanced'].includes(view) && <><h1 tabIndex={-1}>{purposes.find(p => p.id === view)?.title}</h1><p className="intro">{purposes.find(p => p.id === view)?.description}</p>
         {view === 'update' && <div className="alert" role="note"><CircleAlert size={20}/><div><strong>{t.updateCompatibilityTitle}</strong><p>{t.updateCompatibilityWarning}</p></div></div>}
         <div className="page-scroll scroll-area"><section><div className="section-title"><h2>{t.package}</h2>{pkg && <span className="badge"><Check size={13}/>{t.verified}</span>}</div>
-          <div className="package-row"><div className="file-path" title={path}>{pkg?.release_version || pkg?.name || path || t.choosePackage}</div><Button variant="outline" disabled={busy} onClick={() => void choosePackage()}><FolderOpen size={16}/>{packageLabel}</Button><>{android && <Button variant="outline" disabled={busy} onClick={() => void choosePackage(true)}>{lang === 'zh' ? '选择已解压目录' : 'Extracted folder'}</Button>}</><Button disabled={busy || !path} onClick={() => verify()}>{t.verify}</Button></div></section>
+          <div className="package-row"><div className="file-path" title={path}>{pkg?.release_version || pkg?.name || path || t.choosePackage}</div><Button variant="outline" disabled={busy} onClick={() => void choosePackage()}><FolderOpen size={16}/>{packageLabel}</Button><Button disabled={busy || !path} onClick={() => verify()}>{t.verify}</Button></div></section>
         {view === 'update' ? <section><h2>{t.device}</h2><div className="form-grid"><label>{t.host}<input disabled={busy} value={host} onChange={e => setHost(e.target.value)} autoComplete="off"/></label><label>{t.password}<input disabled={busy} type="password" value={password} onChange={e => setPassword(e.target.value)} autoComplete="off"/></label></div><p className="device-hint">{t.existingLogin}</p><Button variant="outline" disabled={busy || !pkg} onClick={async () => {setDevice(undefined); const d = await task(() => request<Device>('probe_update', {host, password}), t.inspected); if (d) setDevice(d);}}>{t.checkUpdate}</Button></section> : <section><div className="section-title"><h2>{t.device}</h2><Button variant="ghost" disabled={busy} onClick={refresh}><RefreshCw size={15}/>{t.refresh}</Button></div><div className="device-select"><Smartphone size={18}/><select disabled={busy} aria-label={t.select} value={serial} onChange={e => {setSerial(e.target.value); setDevice(undefined);}}><option value="">{devicesLoaded && !devices.length ? t.noDevicesShort : t.select}</option>{devices.map(d => <option key={d.serial} value={d.serial}>{d.label} · {d.wireless ? d.serial : '••••'+d.serial.slice(-4)} · {t.deviceStates[d.state as keyof typeof t.deviceStates] || d.state}</option>)}</select><Button variant="outline" disabled={!serial || !pkg || busy} onClick={inspect}>{t.inspect}</Button></div>{devicesLoaded && !devices.length && <p className="device-hint" role="status">{t.noDevices}</p>}{!pkg && <p className="device-hint">{t.inspectNeedsPackage}</p>}{wirelessControls()}</section>}
         {view === 'boot' && <section><label className="checkbox-label"><input disabled={busy} type="checkbox" checked={repairBoot} onChange={e => setRepairBoot(e.target.checked)}/><div>{t.bootRepairOption}<small>{t.bootRepairOptionHelp}</small></div></label><h2>{t.visit}</h2><div className="form-grid"><label>{t.host}<input disabled={busy} value={host} onChange={e => setHost(e.target.value)} autoComplete="off"/></label><label>{t.password}<input disabled={busy} type="password" value={password} onChange={e => setPassword(e.target.value)} autoComplete="off"/></label></div><p className="device-hint">{t.existingLogin}</p></section>}
         {view === 'advanced' && method === 'expand' && <SpaceOverview info={device?.space} language={lang} busy={busy || !serial || !pkg} onInspect={()=>void inspect()}/>}
         {device && <div className="device-card"><div><small>{t.model}</small><strong>{device.model || t.unknown}</strong></div><div><small>{t.os}</small><strong>{device.system || t.unknown}</strong></div><div><small>{t.slot}</small><strong>{device.slot || t.unknown}</strong></div><div><small>{t.root}</small><strong className={device.root ? 'good-text' : ''}>{device.root ? t.ready : t.unavailable}</strong></div></div>}
         {device?.readiness && device.readiness !== 'ready' && <div className="alert"><CircleAlert size={19}/><div><strong>{stageLabel(device.readiness)}</strong><p>{rootHelp(t, device.readiness) ?? t.waitingAndroid}</p></div></div>}
-        {view !== 'update' && view !== 'boot' && <section><h2>{view === 'advanced' ? t.advanced : t.install}</h2><div className="method-options" role="group" aria-label={view === 'advanced' ? t.advanced : t.install}>{(view === 'advanced' ? ['reinstall','image','uninstall','expand'] : ['tf','part','reinstall']).map(m => <button disabled={busy} key={m} aria-pressed={method === m} className={method === m ? 'selected' : ''} onClick={() => setMethod(m)}>{m === 'tf' ? <Usb size={17}/> : <HardDrive size={17}/>}{(t as unknown as Record<string,string>)[m]}{(m === 'tf' && device?.tf || m === 'reinstall' && device?.existing) && <span>{t.recommended}</span>}</button>)}</div>
+        {view !== 'update' && view !== 'boot' && <section><h2>{view === 'advanced' ? t.advanced : t.install}</h2><div className="method-options" role="group" aria-label={view === 'advanced' ? t.advanced : t.install}>{(view === 'advanced' ? ['reinstall','image','uninstall','expand'] : ['part','reinstall']).map(m => <button disabled={busy} key={m} aria-pressed={method === m} className={method === m ? 'selected' : ''} onClick={() => setMethod(m)}><HardDrive size={17}/>{(t as unknown as Record<string,string>)[m]}{(m === 'reinstall' && device?.existing) && <span>{t.recommended}</span>}</button>)}</div>
           {method === 'uninstall' && <div className="alert danger"><CircleAlert size={18}/><p>{t.uninstallHelp}</p></div>}
           {method === 'image' && <div className="alert danger"><CircleAlert size={18}/><strong>{t.experimental}</strong></div>}
           {method === 'part' && <label className="size-field">{t.shrinkMethod}<select disabled={busy} value={shrinkMode} onChange={e => setShrinkMode(e.target.value)}><option value="prefer-online">{t.shrinkPrefer}</option><option value="format">{t.shrinkFormat}</option></select></label>}
@@ -446,9 +403,9 @@ function App() {
         </section>}
         </div><div className="actions"><Button disabled={busy} variant="ghost" onClick={() => navigate('home')}>{t.back}</Button><Button disabled={busy || !pkg || !device?.root || method === 'expand' && !device?.space?.recoverable_bytes} onClick={() => plan()}>{method === 'expand' ? t.expandPlan : method === 'uninstall' ? t.planUninstall : t.plan}<ArrowRight size={16}/></Button></div>
       </>}
-      {view === 'plan' && tx && <><div className="eyebrow">{tx.choices.method === 'expand' ? t.expandReview : tx.choices.method === 'uninstall' ? t.reviewUninstall : t.review}</div><h1 tabIndex={-1}>{tx.device.model}</h1><p className="intro">{tx.package.name} · ••••{tx.device.serial.slice(-4)}</p>{['uninstall','expand'].includes(tx.choices.method) && impactNotice}<div className="page-scroll scroll-area"><section>{tx.choices.method === 'uninstall' && tx.plan.layout_source === 'device' && <p className="device-hint">{tx.plan.continuing_removal ? t.uninstallContinuing : tx.plan.root_layout === 'mu300-upstream-region-v1' ? t.uninstallUpstreamRegion : t.uninstallDeviceBounds}</p>}<dl className="plan-list"><div><dt>{tx.choices.method === 'uninstall' ? t.operationMethod : t.installMethod}</dt><dd>{tx.choices.method === 'boot' ? t.boot : tx.choices.method === 'update' ? t.update : (t as unknown as Record<string,string>)[tx.choices.method]}</dd></div><div><dt>{tx.choices.method === 'expand' ? t.expandTarget : tx.choices.method === 'uninstall' ? t.uninstallTarget : t.target}</dt><dd>{tx.plan.boot_check?.required ? (tx.plan.boot_check.targets || [tx.plan.boot_check.target]).join(' + ')+' + misc' : tx.plan.root_layout === 'mu300-upstream-region-v1' ? `mu300root · ${tx.plan.target} @ ${tx.plan.root_offset_bytes?.toLocaleString()} B` : tx.plan.target}</dd></div><div><dt>{tx.choices.method === 'uninstall' ? t.androidAllocation : t.android}</dt><dd>{['uninstall','expand'].includes(tx.choices.method) && <>{gib(tx.plan.previous_android_bytes)} → </>}{gib(tx.plan.android_bytes)}</dd></div>{tx.choices.method !== 'expand' && <div><dt>{tx.choices.method === 'uninstall' ? t.release : t.allocation}</dt><dd>{tx.choices.method === 'boot' ? '—' : gib(tx.plan.openwrt_bytes)}</dd></div>}{tx.choices.method === 'expand' ? <div><dt>{t.expandReclaimed}</dt><dd>{gib(tx.plan.reclaimed_bytes)}</dd></div> : tx.choices.method === 'uninstall' ? <><div><dt>{t.reclaim}</dt><dd>{gib(tx.plan.reclaimed_bytes)}</dd></div>{!!tx.plan.released_unallocated_bytes && <div><dt>{t.unallocatedRelease}</dt><dd>{gib(tx.plan.released_unallocated_bytes)}</dd></div>}</> : <div><dt>{t.grow}</dt><dd>{tx.plan.grow ? <Check size={17}/> : '—'}</dd></div>}</dl></section>
+      {view === 'plan' && tx && <><div className="eyebrow">{tx.choices.method === 'expand' ? t.expandReview : tx.choices.method === 'uninstall' ? t.reviewUninstall : t.review}</div><h1 tabIndex={-1}>{tx.device.model}</h1><p className="intro">{tx.package.name} · ••••{tx.device.serial.slice(-4)}</p>{['uninstall','expand'].includes(tx.choices.method) && impactNotice}<div className="page-scroll scroll-area"><section>{tx.choices.method === 'uninstall' && tx.plan.layout_source === 'device' && <p className="device-hint">{tx.plan.continuing_removal ? t.uninstallContinuing : tx.plan.root_layout === 'mu300-upstream-region-v1' ? t.uninstallUpstreamRegion : t.uninstallDeviceBounds}</p>}<dl className="plan-list"><div><dt>{tx.choices.method === 'uninstall' ? t.operationMethod : t.installMethod}</dt><dd>{tx.choices.method === 'boot' ? t.boot : tx.choices.method === 'update' ? t.update : (t as unknown as Record<string,string>)[tx.choices.method]}</dd></div><div><dt>{tx.choices.method === 'expand' ? t.expandTarget : tx.choices.method === 'uninstall' ? t.uninstallTarget : t.target}</dt><dd>{tx.plan.boot_check?.required ? (tx.plan.boot_check.targets || [tx.plan.boot_check.target]).join(' + ')+' + misc' : tx.plan.root_layout === 'mu300-upstream-region-v1' ? `mu300root · ${tx.plan.target} @ ${tx.plan.root_offset_bytes?.toLocaleString()} B` : tx.plan.target}</dd></div><div><dt>{tx.choices.method === 'uninstall' ? t.androidAllocation : t.android}</dt><dd>{['uninstall','expand'].includes(tx.choices.method) && <>{gib(tx.plan.previous_android_bytes)} → </>}{gib(tx.plan.android_bytes)}</dd></div>{tx.choices.method !== 'expand' && <div><dt>{tx.choices.method === 'uninstall' ? t.release : t.allocation}</dt><dd>{tx.choices.method === 'boot' ? '—' : gib(tx.plan.immortalwrt_bytes)}</dd></div>}{tx.choices.method === 'expand' ? <div><dt>{t.expandReclaimed}</dt><dd>{gib(tx.plan.reclaimed_bytes)}</dd></div> : tx.choices.method === 'uninstall' ? <><div><dt>{t.reclaim}</dt><dd>{gib(tx.plan.reclaimed_bytes)}</dd></div>{!!tx.plan.released_unallocated_bytes && <div><dt>{t.unallocatedRelease}</dt><dd>{gib(tx.plan.released_unallocated_bytes)}</dd></div>}</> : <div><dt>{t.grow}</dt><dd>{tx.plan.grow ? <Check size={17}/> : '—'}</dd></div>}</dl></section>
         {!['uninstall','expand'].includes(tx.choices.method) && impactNotice}
-        {tx.plan.boot_check?.required && <section className="alert"><ShieldCheck size={20}/><div><strong>{t.bootRepairTitle}</strong><p>{tx.plan.boot_check.reason}</p><p>{t.bootRepairKernel}: {tx.plan.boot_check.root?.kernel_release} · {t.bootRepairLayout}: {tx.plan.boot_check.layout === 'part' ? t.part : t.tf}</p></div></section>}
+        {tx.plan.boot_check?.required && <section className="alert"><ShieldCheck size={20}/><div><strong>{t.bootRepairTitle}</strong><p>{tx.plan.boot_check.reason}</p><p>{t.bootRepairKernel}: {tx.plan.boot_check.root?.kernel_release} · {t.bootRepairLayout}: {t.part}</p></div></section>}
         {tx.model_override && <div className="alert danger"><CircleAlert size={20}/><div><strong>{t.modelApproved}</strong><p>{t.modelRisk}</p></div></div>}
         {tx.plan.shrink_strategy === 'online-f2fs' && <div className="alert"><ShieldCheck size={20}/><div><strong>{t.onlineTitle}</strong><p>{t.onlineDesc}</p></div></div>}
         {tx.plan.online_unavailable && <div className="alert danger"><CircleAlert size={20}/><p>{t.onlineUnavailable} {tx.plan.online_unavailable}</p></div>}
@@ -463,24 +420,23 @@ function App() {
         <label className="resume-password"><span>{t.password}</span><input disabled={busy} type="password" value={password} onChange={e => setPassword(e.target.value)} autoComplete="off"/></label>
         <div className="records-list scroll-area">{!records.length && <p className="empty-state">{t.noRecords}</p>}{records.map(r => <section className="record" key={r.id}><div><h2>{r.device.model}</h2><p>{r.choices.method === 'boot' ? t.boot : r.choices.method === 'update' ? t.update : (t as unknown as Record<string,string>)[r.choices.method]} · ••••{r.device.serial.slice(-4)}</p><p>{stageLabel(r.stage, r.choices.method)} · {statusLabel(r.status)}</p><small>{new Date(r.updated*1000).toLocaleString()} · {r.id.slice(0,8)}</small></div><Button disabled={busy} onClick={() => continueRecord(r)}>{r.status === 'ready' ? r.choices.method === 'expand' ? t.expandReview : r.choices.method === 'uninstall' ? t.reviewUninstall : t.review : r.choices.method === 'uninstall' ? t.continueUninstall : t.continue}<ArrowRight size={16}/></Button></section>)}</div>
       </>}
-      {view === 'progress' && tx && <><div className="eyebrow">{t.progress} · {tx.device.model}</div><h1 tabIndex={-1}>{tx.status === 'completed' ? tx.choices.method === 'expand' ? t.expandSuccess : tx.choices.method === 'uninstall' ? t.successUninstall : tx.choices.method === 'boot' ? t.successBoot : tx.choices.method === 'update' ? t.successUpdate : t.success : manualRestart ? t.rebootNow : waitingForOpenwrt && tx.choices.method === 'update' ? tx.details?.connection_state === 'reconnecting' ? t.updateReconnecting : t.updateReboot : stageLabel(tx.stage)}</h1><div className="status-line"><span className={'status-dot '+tx.status}/><span>{statusLabel(tx.status)}</span><span className="elapsed">{t.elapsed} {elapsed}s</span></div>
-        {waitingForOpenwrt && <div className="boot-guidance"><Smartphone size={21}/><p>{tx.choices.method === 'update' ? t.updateRebootDesc : tx.details?.boot_confirmed ? t.bootConfirmed : manualRestart ? t.rebootManual : t.rebootAutomatic}</p></div>}
+      {view === 'progress' && tx && <><div className="eyebrow">{t.progress} · {tx.device.model}</div><h1 tabIndex={-1}>{tx.status === 'completed' ? tx.choices.method === 'expand' ? t.expandSuccess : tx.choices.method === 'uninstall' ? t.successUninstall : tx.choices.method === 'boot' ? t.successBoot : tx.choices.method === 'update' ? t.successUpdate : t.success : manualRestart ? t.rebootNow : waitingForImmortalWrt && tx.choices.method === 'update' ? tx.details?.connection_state === 'reconnecting' ? t.updateReconnecting : t.updateReboot : stageLabel(tx.stage)}</h1><div className="status-line"><span className={'status-dot '+tx.status}/><span>{statusLabel(tx.status)}</span><span className="elapsed">{t.elapsed} {elapsed}s</span></div>
+        {waitingForImmortalWrt && <div className="boot-guidance"><Smartphone size={21}/><p>{tx.choices.method === 'update' ? t.updateRebootDesc : tx.details?.boot_confirmed ? t.bootConfirmed : manualRestart ? t.rebootManual : t.rebootAutomatic}</p></div>}
         <div className="page-scroll scroll-area">{tx.status === 'completed' ? <section className="success-panel"><m.div className="success-icon" initial={{opacity:0,scale:reduceMotion ? 1 : .9}} animate={{opacity:1,scale:1}} transition={{duration:reduceMotion ? 0 : .24}}><CheckCircle2 size={42} className="good-text"/></m.div><dl className="plan-list"><div><dt>{['uninstall','expand'].includes(tx.choices.method) ? t.androidActual : t.actual}</dt><dd>{gib(tx.result?.filesystem_bytes)}</dd></div>{!['uninstall','expand'].includes(tx.choices.method) && <div><dt>{t.visit}</dt><dd>{tx.result?.url}</dd></div>}</dl>{tx.choices.method === 'expand' && <><p className="device-hint">{tx.result?.data_preserved ? t.expandPreserved : t.expandResetRequested}</p>{!tx.result?.data_preserved && !tx.result?.reset_verified && <div className="alert"><CircleAlert size={18}/><p>{t.expandResetUnconfirmed}</p></div>}</>}{tx.result?.prior_data_identity_changed && <div className="alert danger"><CircleAlert size={19}/><p>{t.uninstallIdentityChanged}</p></div>}<h2>{t.next}</h2><p>{tx.choices.method === 'expand' ? t.expandNext : tx.choices.method === 'uninstall' ? t.uninstallNext : tx.choices.method === 'update' ? t.updateNext : t.nextDesc}</p>{!['uninstall','expand'].includes(tx.choices.method) && <p className="device-hint login-hint">{['update','boot'].includes(tx.choices.method) ? t.existingLogin : t.defaultLogin}</p>}</section> : <>
-          {waitingForOpenwrt ? <div className="network-guidance"><p>{t.waitingOpenwrt}</p><Button variant="ghost" className="context-help" onClick={openHelp}><CircleHelp size={16}/>{help.currentHelp}</Button></div> : <section className="activity"><m.div key={tx.stage+tx.status} className="activity-heading" initial={{opacity:reduceMotion ? 1 : 0,y:reduceMotion ? 0 : 4}} animate={{opacity:1,y:0}} transition={{duration:reduceMotion ? 0 : .18}}>{tx.status === 'failed' ? <CircleAlert size={28}/> : tx.status === 'running' ? <LoaderCircle size={28} className="spin"/> : tx.status.startsWith('waiting') ? <Smartphone size={28}/> : <Pause size={28}/>}<div><h2>{stageLabel(tx.stage)}</h2><p className="activity-package" title={(tx.package.release_version||tx.package.name)+(tx.details?.tool?" · "+tx.details.tool:"")}>{tx.package.release_version||tx.package.name}{tx.details?.tool ? " · "+tx.details.tool : ""}</p></div></m.div>
+          {waitingForImmortalWrt ? <div className="network-guidance"><p>{t.waitingImmortalWrt}</p><Button variant="ghost" className="context-help" onClick={openHelp}><CircleHelp size={16}/>{help.currentHelp}</Button></div> : <section className="activity"><m.div key={tx.stage+tx.status} className="activity-heading" initial={{opacity:reduceMotion ? 1 : 0,y:reduceMotion ? 0 : 4}} animate={{opacity:1,y:0}} transition={{duration:reduceMotion ? 0 : .18}}>{tx.status === 'failed' ? <CircleAlert size={28}/> : tx.status === 'running' ? <LoaderCircle size={28} className="spin"/> : tx.status.startsWith('waiting') ? <Smartphone size={28}/> : <Pause size={28}/>}<div><h2>{stageLabel(tx.stage)}</h2><p className="activity-package" title={(tx.package.release_version||tx.package.name)+(tx.details?.tool?" · "+tx.details.tool:"")}>{tx.package.release_version||tx.package.name}{tx.details?.tool ? " · "+tx.details.tool : ""}</p></div></m.div>
             <div className="stage-progress"><small>{t.phase} {Math.min(5,stateGroup(tx.stage)+1)} / 5 · {statusLabel(tx.status)}</small>{(!transfer || tx.status !== 'running') && <><div className={'indeterminate-progress '+(tx.status === 'running' ? 'is-running' : '')} role="progressbar" aria-label={t.stageProgress} aria-valuetext={`${stageLabel(tx.stage)} · ${statusLabel(tx.status)}`}><div/></div><small>{tx.status === 'running' ? t.noPercentage : statusLabel(tx.status)}</small></>}</div>
             {transfer && tx.status === 'running' && <div className="transfer"><div><span>{transfer.name}</span><span>{Math.floor(transfer.bytes/transfer.total*100)}%</span></div><progress value={transfer.bytes} max={transfer.total}/><small>{t.bytes}: {transfer.bytes.toLocaleString()} / {transfer.total.toLocaleString()} B · {t.speed}: {(transfer.bytes_per_second/1048576).toFixed(1)} MiB/s</small></div>}
-            {tx.status.startsWith('waiting') && <><p className="waiting-guidance">{rootHelp(t, tx.stage) ?? (tx.choices.method === 'expand' ? t.expandWaitHelp : tx.choices.method === 'uninstall' && tx.stage === 'uninstall_offline' ? t.uninstallWaiting : waitingNV ? t.nvRecoveryWaiting : tx.stage === 'openwrt_boot' ? t.waitingOpenwrt : t.waitingAndroid)}</p><Button variant="ghost" className="context-help" onClick={openHelp}><CircleHelp size={16}/>{help.currentHelp}</Button></>}
+            {tx.status.startsWith('waiting') && <><p className="waiting-guidance">{rootHelp(t, tx.stage) ?? (tx.choices.method === 'expand' ? t.expandWaitHelp : tx.choices.method === 'uninstall' && tx.stage === 'uninstall_offline' ? t.uninstallWaiting : tx.stage === 'immortalwrt_boot' ? t.waitingImmortalWrt : t.waitingAndroid)}</p><Button variant="ghost" className="context-help" onClick={openHelp}><CircleHelp size={16}/>{help.currentHelp}</Button></>}
             {waitingForAndroid && wirelessControls(true)}
             {waitingOnline && <Button variant="outline" onClick={() => {setOnlineDismissed(false);setOnlineInput('');}}>{t.onlineFallbackTitle}</Button>}
             {waitingExpand && <Button variant="outline" onClick={()=>{setExpandDismissed(false);setResetInput('');}}>{t.expandResetRetry}</Button>}
             {tx.choices.method === 'expand' && (tx.expand_committed || tx.expand_reset_armed) && <div className="alert danger"><CircleAlert size={19}/><p>{tx.expand_reset_armed ? t.expandResetArmed : t.expandCommitted}</p></div>}
-            {waitingNV && <Button variant="outline" onClick={() => {setNvDismissed(false);setNvInput('');}}>{t.nvRecovery}</Button>}
             {tx.choices.method === 'uninstall' && (tx.uninstall_armed || tx.unsafe) && <div className="alert danger"><CircleAlert size={19}/><p>{tx.uninstall_armed ? t.uninstallArmedWarning : t.uninstallUncertain}</p></div>}
             {tx.unsafe && <div className="alert danger"><ShieldCheck size={19}/><p>{t.unsafe}</p></div>}
             {tx.error && <div className="alert danger"><CircleAlert size={20}/><div><p className="error-message">{tx.error.message}</p><Button className="copy-diagnostics" variant="outline" disabled={busy} onClick={copyDiagnostics}><Copy size={15}/>{t.copyDiagnostics}</Button></div></div>}
           </section>}</>} </div>
-        {waitingForOpenwrt && <div className="verification-controls"><div className="form-grid"><label>{t.host}<input disabled={busy} value={host} onChange={e => setHost(e.target.value)} autoComplete="off"/></label><label>{t.password}<input disabled={busy} type="password" value={password} onChange={e => setPassword(e.target.value)} autoComplete="off"/></label></div>{!['uninstall','expand'].includes(tx.choices.method) && <p className="device-hint login-hint">{['update','boot'].includes(tx.choices.method) ? t.existingLogin : t.defaultLogin}</p>}{tx.details?.verification_error && <p className="verification-error" role="status">{tx.details.verification_error}</p>}</div>}
-        {tx.status !== 'completed' && !waitingNV && !waitingOnline && !waitingExpand && <div className={'actions progress-actions'+(waitingForOpenwrt?' has-verification':'')}>{manualRestart && <Button disabled={busy || restartPending} onClick={rebootDevice}>{restartPending ? <LoaderCircle size={16} className="spin"/> : <RefreshCw size={16}/>} {restartPending ? t.rebootSending : t.rebootDevice}</Button>}{waitingForOpenwrt && <Button variant={manualRestart ? "outline" : "default"} disabled={busy || restartPending || !host.trim()} onClick={() => task(async () => (await request<{accepted:boolean}>('verify_openwrt', {transaction:tx.id, host:host.trim(), password})).accepted, t.verificationRequested)}><CheckCircle2 size={16}/>{t.confirmOpenwrt}</Button>}{active ? <Button variant="outline" disabled={busy} onClick={() => task(async () => (await request<{accepted:boolean}>('cancel')).accepted, t.pauseRequested)}><Pause size={16}/>{t.pause}</Button> : <Button disabled={busy || tx.error?.retryable === false} onClick={() => start('retry')}>{t.retry}<RotateCcw size={16}/></Button>}</div>
+        {waitingForImmortalWrt && <div className="verification-controls"><div className="form-grid"><label>{t.host}<input disabled={busy} value={host} onChange={e => setHost(e.target.value)} autoComplete="off"/></label><label>{t.password}<input disabled={busy} type="password" value={password} onChange={e => setPassword(e.target.value)} autoComplete="off"/></label></div>{!['uninstall','expand'].includes(tx.choices.method) && <p className="device-hint login-hint">{['update','boot'].includes(tx.choices.method) ? t.existingLogin : t.defaultLogin}</p>}{tx.details?.verification_error && <p className="verification-error" role="status">{tx.details.verification_error}</p>}</div>}
+        {tx.status !== 'completed' && !waitingOnline && !waitingExpand && <div className={'actions progress-actions'+(waitingForImmortalWrt?' has-verification':'')}>{manualRestart && <Button disabled={busy || restartPending} onClick={rebootDevice}>{restartPending ? <LoaderCircle size={16} className="spin"/> : <RefreshCw size={16}/>} {restartPending ? t.rebootSending : t.rebootDevice}</Button>}{waitingForImmortalWrt && <Button variant={manualRestart ? "outline" : "default"} disabled={busy || restartPending || !host.trim()} onClick={() => task(async () => (await request<{accepted:boolean}>('verify_immortalwrt', {transaction:tx.id, host:host.trim(), password})).accepted, t.verificationRequested)}><CheckCircle2 size={16}/>{t.confirmImmortalWrt}</Button>}{active ? <Button variant="outline" disabled={busy} onClick={() => task(async () => (await request<{accepted:boolean}>('cancel')).accepted, t.pauseRequested)}><Pause size={16}/>{t.pause}</Button> : <Button disabled={busy || tx.error?.retryable === false} onClick={() => start('retry')}>{t.retry}<RotateCcw size={16}/></Button>}</div>
         }
         <div className="backup-actions"><Button disabled={busy} variant="outline" onClick={exportBackup}><Download size={16}/>{t.exportBackup}</Button><Button disabled={busy} variant="ghost" onClick={openData}><FolderOpen size={16}/>{t.openData}</Button></div>
       </>}
@@ -488,7 +444,7 @@ function App() {
       <div className="log-panel"><button className="log-toggle" aria-expanded={logOpen} aria-controls="installation-log" onClick={() => setLogOpen(!logOpen)}><ChevronDown size={14}/>{t.logs} · DEBUG<span>{logs.length}</span></button>
         <AnimatePresence initial={false}>{logOpen && <m.div id="installation-log" className="log-content" initial={{height:0,opacity:0}} animate={{height:'auto',opacity:1}} exit={{height:0,opacity:0}} transition={{duration:reduceMotion ? 0 : .18}}><div className="log-inner"><div className="log-actions"><small>{t.newestFirst}</small><Button variant="ghost" disabled={busy || !logs.length && !tx} onClick={copyDiagnostics}><Copy size={14}/>{t.copy}</Button><Button variant="ghost" disabled={busy || !logs.length && !tx} onClick={exportLogs}><Download size={14}/>{t.exportLog}</Button></div><pre tabIndex={0} aria-label={t.logs}>{[...logs].reverse().join('\n') || '—'}</pre></div></m.div>}</AnimatePresence>
       </div>
-    </main></div><footer><span><ShieldCheck size={13}/>OpenWrt Installer · v1.0</span><span>USB / SSH · {pkg?.profile || '—'}</span></footer>
+    </main></div><footer><span><ShieldCheck size={13}/>ImmortalWrt Installer · v1.0</span><span>USB / SSH · {pkg?.profile || '—'}</span></footer>
     <Suspense fallback={<div className="help-loading" role="status"><LoaderCircle size={17} className="spin"/>{t.running}</div>}>{helpOpen && <HelpCenter language={lang} open={helpOpen} onOpenChange={setHelpOpen} initialTopic={helpTopic} onGuide={showGuide}/>}
     {guideOpen && <GettingStarted language={lang} open={guideOpen} onOpenChange={changeGuide}/>}</Suspense>
     {waitingOnline && !onlineDismissed && <Dialog open onOpenChange={open => {if (!open) {setOnlineDismissed(true);setOnlineInput('');}}}>
@@ -515,13 +471,6 @@ function App() {
         <div className="dialog-footer"><Button variant="outline" disabled={busy} onClick={() => {setModelPrompt(undefined);setModelInput('');}}>{t.modelCancel}</Button><Button variant="destructive" disabled={busy || modelInput !== 'yes'} onClick={() => void plan(modelPendingReset,modelPrompt.model_token)}>{busy && <LoaderCircle size={16} className="spin"/>}{t.modelContinue}</Button></div>
       </DialogContent>
     </Dialog>}
-    {waitingNV && !nvDismissed && <Dialog open onOpenChange={open => {if (!open) setNvDismissed(true);}}>
-      <DialogContent className="confirmation-dialog" closeLabel={t.nvRecoveryCancel}>
-        <div className="dialog-heading"><DialogTitle>{t.nvRecovery}</DialogTitle><DialogDescription>{t.nvRecoveryDesc}</DialogDescription></div>
-        <div className="scroll-area"><p className="error-message">{tx?.nv_recovery?.reason}</p><label>{t.nvRecoveryYes}<input value={nvInput} onChange={e => setNvInput(e.target.value)} autoComplete="off" spellCheck={false} placeholder="yes"/></label></div>
-        <div className="dialog-footer"><Button variant="outline" onClick={() => setNvDismissed(true)}>{t.nvRecoveryCancel}</Button><Button disabled={busy || nvInput !== 'yes'} onClick={() => {void start('retry',tx,'yes');setNvInput('');}}>{t.nvRecoveryYes}</Button></div>
-      </DialogContent>
-    </Dialog>}
     {waitingExpand && !expandDismissed && <Dialog open onOpenChange={open=>{if(!open)setExpandDismissed(true);}}><DialogContent className="confirmation-dialog" closeLabel={t.expandResetLater}><div className="dialog-heading"><DialogTitle>{t.expandResetQuestion}</DialogTitle><DialogDescription>{t.expandResetExplain}</DialogDescription></div><div className="scroll-area"><p className="error-message">{tx?.expand_reset_offer?.reason}</p><label>{t.expandResetYes}<input value={resetInput} onChange={e=>setResetInput(e.target.value)} placeholder="yes" autoComplete="off" spellCheck={false}/></label></div><div className="dialog-footer"><Button variant="outline" onClick={()=>setExpandDismissed(true)}>{t.expandResetLater}</Button><Button variant="destructive" disabled={busy || resetInput !== 'yes'} onClick={()=>void task(async()=>{const value=await request<Transaction>('expand_reset',{transaction:tx?.id,nonce:tx?.expand_reset_offer?.nonce,confirmation:resetInput});acceptTransaction(value,false);setAccepted(false);setPlanOrigin('progress');setView('plan');})}>{t.expandResetChoose}</Button></div></DialogContent></Dialog>}
     {resetPrompt && <Dialog open onOpenChange={open => {if (!open && !busy) setResetPrompt(undefined);}}>
       <DialogContent closeLabel={help.close} className="confirmation-dialog removal-reset-dialog">
@@ -530,9 +479,8 @@ function App() {
         <div className="dialog-footer"><Button disabled={busy} variant="outline" onClick={() => setResetPrompt(undefined)}>{resetPrompt.operation === 'expand' ? t.expandResetLater : t.uninstallCancel}</Button><Button disabled={busy || resetPrompt.operation === 'expand' && resetInput !== 'yes'} variant="destructive" onClick={() => plan(resetPrompt.reset_token,resetPrompt.model_token,'yes')}>{resetPrompt.operation === 'expand' ? t.expandResetChoose : t.uninstallChooseReset}</Button></div>
       </DialogContent>
     </Dialog>}
-    {android&&<Dialog open={sidebarOpen} onOpenChange={setSidebarOpen}><DialogContent className="mobile-about-dialog" closeLabel={help.close}><div className="dialog-heading"><DialogTitle>{lang==='zh'?'关于与备份':'About & backups'}</DialogTitle><DialogDescription>OpenWrt Tools · v1.0</DialogDescription></div><div className="mobile-about-body"><SupportInfo language={lang} onCopy={number=>task(()=>copyText(number),`${t.groupCopied}: ${number}`)} onRepository={openRepository} onSupport={()=>{setSidebarOpen(false);showSupport();}}/><p className="device-hint">{lang==='zh'?'导入完整 ZIP 或已解压目录，校验后再检查目标设备。':'Import a complete ZIP or extracted folder, then verify it before inspecting the target.'}</p><Button variant="outline" disabled={busy||!!active} onClick={()=>{setSidebarOpen(false);void navigate('records');}}><FolderOpen size={17}/>{lang==='zh'?'安装记录管理':'Manage installation records'}</Button><Button variant="outline" disabled={busy} onClick={openData}><FolderOpen size={17}/>{t.openData}</Button><p className="device-hint">{lang==='zh'?'备份和安装记录保存在 App 私有空间，请及时导出。':'Backups and recovery records are app-private. Export them for safekeeping.'}</p><small>USB / SSH · {pkg?.profile||'—'}</small></div><div className="dialog-footer"><Button variant="outline" onClick={()=>setSidebarOpen(false)}>{lang==='zh'?'关闭':'Close'}</Button></div></DialogContent></Dialog>}
     {supportOpen && <SupportDialog language={lang} onOpenChange={changeSupport} onRepository={openRepository}/>}
-    <Toaster {...(android?{position:"bottom-center" as const,offset:{bottom:88,left:16,right:16},mobileOffset:{bottom:88,left:16,right:16}}:{})} theme={theme} containerAriaLabel={t.notifications} toastOptions={{closeButtonAriaLabel:t.dismiss, classNames:{toast:"app-toast",description:"toast-description"}}}/>
+    <Toaster theme={theme} containerAriaLabel={t.notifications} toastOptions={{closeButtonAriaLabel:t.dismiss, classNames:{toast:"app-toast",description:"toast-description"}}}/>
   </div>;
 }
-createRoot(document.getElementById('root')!).render(<React.StrictMode><MotionConfig reducedMotion="user"><LazyMotion features={domAnimation} strict><MobileTools/><App/></LazyMotion></MotionConfig></React.StrictMode>);
+createRoot(document.getElementById('root')!).render(<React.StrictMode><MotionConfig reducedMotion="user"><LazyMotion features={domAnimation} strict><App/></LazyMotion></MotionConfig></React.StrictMode>);

@@ -10,7 +10,7 @@ import tempfile
 
 
 LEGACY_LAYOUT_PROBE = '''set -eu
-[ / -ef /mnt/mu300-disk/openwrt ] || { echo 'running root is not the MU300 OpenWrt container' >&2; exit 1; }
+[ / -ef /mnt/mu300-disk/immortalwrt ] || { echo 'running root is not the MU300 ImmortalWrt container' >&2; exit 1; }
 d=$(readlink -f "$(cat /run/mu300/disk-dev)")
 case "$d" in /dev/loop[0-9]*) ;; *) echo 'legacy root is not a loop device' >&2; exit 1 ;; esac
 [ -b "$d" ]
@@ -34,7 +34,7 @@ printf '%s\\n' "$end"
 
 
 def kernel_series(value):
-    """Manifest may carry either 7.2 or a complete native kernel release."""
+    """Manifest may carry a kernel series or a complete kernel release."""
     match = re.fullmatch(r'([0-9]+\.[0-9]+)(?:\.[0-9]+(?:[-+][A-Za-z0-9_.+-]+)?)?',value)
     if not match:
         raise ValueError('Invalid package kernel version / 安装包内核版本无效')
@@ -77,7 +77,7 @@ def legacy_layout(client, root, execute, read_exact):
 
 
 def update_mu300(api, args, root):
-    """Reuse native config/vendor migration, locking, swap and verified writes."""
+    """Reuse config/vendor migration, locking, swap and verified writes."""
     import paramiko
     root = Path(root)
     gui = api.get('GUI')
@@ -104,10 +104,7 @@ fi''').strip().splitlines()
                 or not re.fullmatch(r'/dev/(?:mmcblk\d+p|sd[a-z]+)[1-9][0-9]*', info[2])):
             raise ValueError('Not a supported MU300 runtime')
         manifest = json.loads((root/'desktop/manifest.json').read_text(encoding='utf-8'))
-        native = manifest.get('platform') == 'u30pro'
-        if native != (info[0] in ('u30pro','f50pro')):
-            raise ValueError('Package boot layout differs from runtime / 安装包启动布局与当前系统不一致')
-        if info[0] not in ('f50','v50','u30air','u30pro','f50pro'):
+        if info[0] not in ('f50','v50','u30air'):
             if gui: gui.confirm_update_profile(info[0])
             elif input('Unknown model '+info[0]+'; type yes to continue / 未匹配机型，输入 yes 继续: ') != 'yes':
                 raise ValueError('Model exception was not confirmed / 尚未确认机型风险')
@@ -116,7 +113,7 @@ fi''').strip().splitlines()
             raise ValueError('Unsupported root layout / 不支持的根区域布局: '+mode)
         layout = legacy_layout(client, root, execute, read_exact) if mode == 'legacy' else None
         if layout and gui:
-            planned = gui.ctx.record['plan']['openwrt_bytes']
+            planned = gui.ctx.record['plan']['immortalwrt_bytes']
             if planned != layout['capacity']:
                 raise ValueError('Legacy root capacity changed since review / 旧版根区域容量与确认计划不一致，请重新检查设备')
             gui.ctx.record['update_layout'] = layout
@@ -135,7 +132,7 @@ fi''').strip().splitlines()
         if gui:
             gui.ctx.boundary()
         else:
-            api['confirm']('Update OpenWrt while preserving settings and disk size; then reboot / 保留配置及容量更新，完成后重启。')
+            api['confirm']('Update ImmortalWrt while preserving settings and disk size; then reboot / 保留配置及容量更新，完成后重启。')
         # Stage on disk, never upload a complete rootfs to the device's tmpfs.
         destination = '/mnt/mu300-disk/.mu300-desktop-'+secrets.token_hex(6)
         execute(client, 'mkdir -m 700 '+destination)
@@ -146,7 +143,7 @@ fi''').strip().splitlines()
                 raise ValueError('SSH upload checksum: '+name)
 
         with api['payload_rootfs'](root) as archive:
-            send(archive, 'mu300-openwrt-rootfs.tar.gz')
+            send(archive, 'mu300-immortalwrt-rootfs.tar.gz')
         for name in ('local-update.sh', 'mu300-update-library.sh'):
             send(root/'desktop'/name, name)
         send(api['payload_file'](root, 'busybox'), 'busybox')
@@ -157,13 +154,6 @@ fi''').strip().splitlines()
                 path = Path(temp)/name
                 path.write_bytes(data)
                 send(path, name)
-            if native:
-                from .native_boot import prepare_ssh
-                outputs, native_manifest = prepare_ssh(client, execute, read_exact,
-                    Path(temp)/'boot-desktop.img', info[1], Path(temp))
-                for name, path in outputs.items():
-                    send(path, 'native-'+name+'.img')
-                send(native_manifest, 'native-boot.tsv')
         if layout and legacy_layout(client, root, execute, read_exact) != layout:
             raise ValueError('Legacy root layout changed during upload; nothing committed / 上传期间旧版根区域发生变化，未执行更新写入')
         command = 'chmod 700 '+destination+'/busybox && sh '+destination+'/local-update.sh '+destination
@@ -174,4 +164,4 @@ fi''').strip().splitlines()
     finally:
         client.close()
     return api['Outcome']('success', 'Update verified; device is rebooting / 更新校验完成，设备正在重启。',
-                          'Wait for OpenWrt to start / 等待 OpenWrt 启动。')
+                          'Wait for ImmortalWrt to start / 等待 ImmortalWrt 启动。')

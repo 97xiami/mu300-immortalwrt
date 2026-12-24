@@ -5,18 +5,18 @@
 #   mu300-user-packages retry     try again now (also after skip, a failure or no internet)
 #   mu300-user-packages skip      do not install them again; their settings stay set aside
 #   mu300-user-packages dismiss   drop the note shown at login
-#   mu300-user-packages run       the service at boot (OpenWrt: init.d/mu300-user-packages; Ubuntu: systemd)
+#   mu300-user-packages run       the service at boot (ImmortalWrt: init.d/mu300-user-packages; Ubuntu: systemd)
 #   mu300-user-packages brief     one line, for mu300-update check
 #   mu300-user-packages repair-dns  remove a dnsmasq forwarder of a package that is not installed; with none left,
 #                                   dnsmasq uses the connection's resolvers (only ever on this request)
 #
 # At boot it waits for the device to be online (MU300_PKG_TRIES rounds of apk update / apt-get update, MU300_PKG_DELAY
-# seconds apart; an hour by default), installs what is missing (OpenWrt: apk add; Ubuntu: apt-get install) and puts
+# seconds apart; an hour by default), installs what is missing (ImmortalWrt: apk add; Ubuntu: apt-get install) and puts
 # the settings the update set aside back in place, with the services enabled as they were. Offline for that long, it
 # tries again at the next boot, five boots at most (then: retry). A package the feeds do not have (installed from a
 # file) fails for good: its settings stay in /etc/mu300/orphaned-config, and status says how to put them back.
 #
-# After the reinstall step OpenWrt's DNS is checked: a local DNS forwarding service points dnsmasq at a port of its
+# After the reinstall step ImmortalWrt's DNS is checked: a local DNS forwarding service points dnsmasq at a port of its
 # own on 127.0.0.1 while it runs, and an update took that over with /etc/config/dhcp - without the proxy there was no
 # DNS at all (#116). It never weakens DNS privacy by itself (see dns_check): a forwarder of a package that is gone for
 # good is removed only when another server stays; an only one is reported, and repair-dns removes it on request.
@@ -36,7 +36,7 @@ MAX_BOOTS=5
 PROC=${MU300_PROC:-$R/proc}
 RUNDIR=${MU300_RUN:-$R/var/run}
 MOTD=${MU300_MOTD_DIR:-$R/run/motd.d}/61-mu300-packages
-if [ -e "$R/etc/openwrt_release" ]; then KIND=openwrt; else KIND=ubuntu; fi
+if [ -e "$R/etc/openwrt_release" ]; then KIND=immortalwrt; else KIND=ubuntu; fi
 
 log() {
     printf '%s %s\n' "$(date '+%Y-%m-%d %H:%M:%S' 2>/dev/null)" "$*" >> "$LOG"
@@ -51,14 +51,14 @@ count() { [ -s "$1" ] && awk 'NF' "$1" | wc -l | tr -d ' ' || echo 0; }
 # ---- the package managers --------------------------------------------------------------------------------------
 # offline is a failure: apk says so, apt-get only with --error-on=any (else it warns and returns 0)
 pm_update() {
-    if [ "$KIND" = openwrt ]; then apk update; else apt-get update -q --error-on=any; fi
+    if [ "$KIND" = immortalwrt ]; then apk update; else apt-get update -q --error-on=any; fi
 }
 pm_add() {
-    if [ "$KIND" = openwrt ]; then apk add "$@"
+    if [ "$KIND" = immortalwrt ]; then apk add "$@"
     else DEBIAN_FRONTEND=noninteractive apt-get install -y -q -o Dpkg::Options::=--force-confold "$@"; fi
 }
 pm_has() {
-    if [ "$KIND" = openwrt ]; then apk info -e "$1" >/dev/null 2>&1
+    if [ "$KIND" = immortalwrt ]; then apk info -e "$1" >/dev/null 2>&1
     else [ "$(dpkg-query -W -f='${Status}' "$1" 2>/dev/null)" = "install ok installed" ]; fi
 }
 
@@ -124,7 +124,7 @@ dns_orphans() {
 # dns_check [manual]: after the reinstall step (and by repair-dns: manual); see above
 dns_check() {
     rm -f "$DNS_NOTE"
-    [ "$KIND" = openwrt ] && have uci || return 0
+    [ "$KIND" = immortalwrt ] && have uci || return 0
     _c=$(dns_orphans)
     [ -n "$_c" ] || return 0
     # seen again over the window: one that comes up meanwhile was starting, not gone
@@ -162,7 +162,7 @@ EOF
 }
 # theme_repair: LuCI themes whose files are not there are taken off the list; the default must be one that is there
 theme_repair() {
-    [ "$KIND" = openwrt ] && have uci || return 0
+    [ "$KIND" = immortalwrt ] && have uci || return 0
     _changed=
     for _t in $(uci -q show luci.themes | sed -n 's/^luci\.themes\.\([^.=]*\)=.*/\1/p'); do
         _p=$(uci -q get "luci.themes.$_t")
@@ -304,7 +304,7 @@ summary() {
         *) echo "no packages to install again" ;;
     esac
 }
-# the note at login: OpenWrt's profile.d shows $D/note, Ubuntu's motd the copy in /run/motd.d
+# the note at login: ImmortalWrt's profile.d shows $D/note, Ubuntu's motd the copy in /run/motd.d
 note() {
     case $(state) in
         failed|offline|gave-up|skipped) summary > "$D/note" ;;

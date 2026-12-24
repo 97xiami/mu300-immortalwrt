@@ -1,5 +1,5 @@
 /*
- * mu300-keys: the device's buttons as lines of text, for mu300-buttons (a shell script: OpenWrt has no Python and
+ * mu300-keys: the device's buttons as lines of text, for mu300-buttons (a shell script: ImmortalWrt has no Python and
  * a pipe from od is block-buffered, so the events came too late).
  *
  * Watches every /dev/input/event* that has keys and prints, flushed at once:
@@ -180,7 +180,7 @@ static int charge_wait(struct pollfd *keys, int n, int events,
 static const char *subsystems[MAXSUB];
 static int nsub;
 
-/* the kernel's uevent multicast group; no udev in between (OpenWrt has none) */
+/* the kernel's uevent multicast group; no udev in between (ImmortalWrt has none) */
 static int uevent_open(void)
 {
 	struct sockaddr_nl sa = { .nl_family = AF_NETLINK, .nl_groups = 1 };

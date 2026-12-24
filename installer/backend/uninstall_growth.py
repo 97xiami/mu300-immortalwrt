@@ -3,9 +3,7 @@ import json
 import hashlib
 import re
 from pathlib import PurePosixPath
-import stat
 import struct
-import tarfile
 
 from .state import RecoveryRequired, sha
 
@@ -109,44 +107,23 @@ def preservation_eligible(device, volume, action):
 
 
 def base_boot(adapter):
-    path = adapter.root/'files/boot.img' if adapter.kind == 'e5' else adapter.legacy.payload_file(adapter.root,'boot-linux.img')
-    return path.read_bytes()
+    return adapter.legacy.payload_file(adapter.root,'boot-linux.img').read_bytes()
 
 
 def growth_tools(adapter, filesystem):
     """Copy verified package maintenance binaries into a private ramdisk namespace."""
-    from .uninstall_boot import archives, entries
     files = {}
-    if adapter.kind == 'mu300':
-        folder = adapter.root/'desktop/files/boot/repair'
-        manifest = json.loads((folder/'manifest.json').read_text())['sha256']
-        for name, expected in manifest.items():
-            if PurePosixPath(name).is_absolute() or '..' in PurePosixPath(name).parts:
-                raise ValueError('Unsafe maintenance tool path')
-            source = (folder/name).resolve()
-            if not source.is_relative_to(folder.resolve()) or source.stat().st_size > 16 << 20:
-                raise ValueError('Unsafe maintenance tool file')
-            if sha(source) != expected:
-                raise ValueError('Maintenance checksum differs: '+name)
-            files[name] = source.read_bytes()
-    else:
-        base = base_boot(adapter)
-        kernel, size = struct.unpack_from('<II',base,8)
-        start = 4096+((kernel+4095)&~4095)
-        for archive in archives(base[start:start+size]):
-            for name, content, mode in entries(archive):
-                if name.startswith('repair/') and stat.S_IFMT(mode) == stat.S_IFREG and name != 'repair/manifest.json':
-                    files[name[7:]] = content
-        if filesystem == 'ext4':
-            with tarfile.open(adapter.root/'files/ext4-tools.tar') as archive:
-                for member in archive:
-                    name = member.name.removeprefix('./')
-                    if not member.isfile():
-                        continue
-                    if PurePosixPath(name).is_absolute() or '..' in PurePosixPath(name).parts or member.size > 16 << 20:
-                        raise ValueError('Unsafe ext4 maintenance archive')
-                    if name.startswith(('lib/','usr/lib/','usr/sbin/')):
-                        files[name] = archive.extractfile(member).read()
+    folder = adapter.root/'desktop/files/boot/repair'
+    manifest = json.loads((folder/'manifest.json').read_text())['sha256']
+    for name, expected in manifest.items():
+        if PurePosixPath(name).is_absolute() or '..' in PurePosixPath(name).parts:
+            raise ValueError('Unsafe maintenance tool path')
+        source = (folder/name).resolve()
+        if not source.is_relative_to(folder.resolve()) or source.stat().st_size > 16 << 20:
+            raise ValueError('Unsafe maintenance tool file')
+        if sha(source) != expected:
+            raise ValueError('Maintenance checksum differs: '+name)
+        files[name] = source.read_bytes()
     required = ('sbin/fsck.f2fs','sbin/resize.f2fs') if filesystem == 'f2fs' else ('usr/sbin/e2fsck','usr/sbin/resize2fs')
     if any(name not in files for name in (*required,'lib/ld-musl-aarch64.so.1')):
         raise ValueError('Package lacks compatible filesystem tools / 安装包缺少兼容的文件系统检查与扩容工具')
@@ -164,7 +141,7 @@ def growth_tools(adapter, filesystem):
         version = re.search(rb'(?<![0-9])1\.(\d+)\.(\d+)(?![0-9])',files['sbin/resize.f2fs'])
         if not version or int(version[1]) < 16:
             raise ValueError('F2FS growth tool compatibility is unconfirmed / F2FS 扩容工具版本兼容性未经确认')
-    return {'openwrt-uninstall/tools/'+name:content for name,content in files.items()}
+    return {'immortalwrt-uninstall/tools/'+name:content for name,content in files.items()}
 
 
 GROWTH = r'''
@@ -200,16 +177,16 @@ fs_measure() {
     [ "$fs_bytes" -ge "$fs_before" ] && [ "$fs_bytes" -le "$((data_size*512))" ]
 }
 fs_tool() {
-    /openwrt-uninstall/tools/lib/ld-musl-aarch64.so.1 --library-path /openwrt-uninstall/tools/lib:/openwrt-uninstall/tools/usr/lib "$@"
+    /immortalwrt-uninstall/tools/lib/ld-musl-aarch64.so.1 --library-path /immortalwrt-uninstall/tools/lib:/immortalwrt-uninstall/tools/usr/lib "$@"
 }
 fs_check() {
     if [ "$action" = grow-f2fs ]; then
         printf 'n\n' > /run/uninstall-fsck.stdin
-        fs_tool /openwrt-uninstall/tools/sbin/fsck.f2fs -f "$1" < /run/uninstall-fsck.stdin || {
+        fs_tool /immortalwrt-uninstall/tools/sbin/fsck.f2fs -f "$1" < /run/uninstall-fsck.stdin || {
             rc=$?; [ "$rc" = 1 ] || return "$rc";
         }
     else
-        fs_tool /openwrt-uninstall/tools/usr/sbin/e2fsck -pf "$1" </dev/null || {
+        fs_tool /immortalwrt-uninstall/tools/usr/sbin/e2fsck -pf "$1" </dev/null || {
             rc=$?; [ "$rc" = 1 ] || return "$rc";
         }
     fi
@@ -223,9 +200,9 @@ fs_grow() {
     if [ "$fs_bytes" -lt "$((data_size*512-4194304))" ]; then
         if [ "$action" = grow-f2fs ]; then
             # -s is the shrink-only path; normal growth relocates metadata.
-            fs_tool /openwrt-uninstall/tools/sbin/resize.f2fs -t "$data_size" "$grow_device" </dev/null
+            fs_tool /immortalwrt-uninstall/tools/sbin/resize.f2fs -t "$data_size" "$grow_device" </dev/null
         else
-            fs_tool /openwrt-uninstall/tools/usr/sbin/resize2fs "$grow_device" </dev/null
+            fs_tool /immortalwrt-uninstall/tools/usr/sbin/resize2fs "$grow_device" </dev/null
         fi
     fi
     fs_check "$grow_device"

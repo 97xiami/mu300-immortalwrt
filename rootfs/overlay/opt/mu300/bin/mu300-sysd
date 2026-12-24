@@ -208,7 +208,7 @@ const KEY_POWER = 116;
 const KEY_WIFI = 138;   // "Wifi Switch Key" in the U30 Air's device tree (KEY_HELP's code, as its Android maps it)
 const DEADLINE = num('MU300_BUTTONS_DEADLINE', 150);   // a toggle in the background (the LED sync after wifi up: 120 s)
 const PROBE_DEADLINE = num('MU300_BUTTONS_PROBE_DEADLINE', 5);
-function is_openwrt() { return exists(R + '/etc/openwrt_release'); }
+function is_immortalwrt() { return exists(R + '/etc/openwrt_release'); }
 
 // probe ARGV CB: ARGV within PROBE_DEADLINE, CB(true) when it said yes (the direction of a hold is decided before the
 // wake: it must not wait long)
@@ -221,7 +221,7 @@ function probe(argv, cb) {
 	}, null, true));
 }
 function hotspot_is_up(cb) {
-	if (is_openwrt())
+	if (is_immortalwrt())
 		probe([ 'ubus', '-t', '5', 'call', 'hostapd.wlan0', 'get_status' ], cb);
 	else
 		probe([ 'systemctl', 'is-active', '--quiet', 'mu300-hotspot' ], cb);
@@ -256,7 +256,7 @@ function press_rest(code, kind, asleep) {
         if (kind == 'long') {
             log('mu300-buttons', 'power button held: shutting down');
             let shutdown = function() {
-                button_done(is_openwrt() ? ['poweroff'] : ['systemctl','poweroff'], (code) => {
+                button_done(is_immortalwrt() ? ['poweroff'] : ['systemctl','poweroff'], (code) => {
                     if (code != 0 && button_model() == 'u30air')
                         spawn(['mu300-led','shutdown','off'], () => { if (parts.led) led_arm(); press_next(); });
                     else press_next();
@@ -270,7 +270,7 @@ function press_rest(code, kind, asleep) {
     }
     if (kind == 'long') {
         wifi_last = null;
-        if (is_openwrt()) {
+        if (is_immortalwrt()) {
             button_done(['/usr/libexec/unisoc-modem/hotspot','toggle',...(asleep ? ['asleep'] : [])], (code) => {
                 if (code != 0) log('mu300-buttons','hotspot toggle failed');
                 press_next();
@@ -283,9 +283,9 @@ function press_rest(code, kind, asleep) {
         });
         return;
     }
-    if (is_openwrt() && (button_model() == 'v50' || button_model() == 'u30air')) { press_next(); return; }
+    if (is_immortalwrt() && (button_model() == 'v50' || button_model() == 'u30air')) { press_next(); return; }
     if (button_model() != 'u30air') { band_toggle(); return; }
-    // The non-OpenWrt path keeps its original double-click owner.
+    // The non-ImmortalWrt path keeps its original double-click owner.
     let stamp = rd(R + '/proc/uptime'), fields = stamp ? split(split(stamp, ' ')[0], '.') : [];
     if (length(fields) != 2 || !digits(fields[0]) || !digits(fields[1])) {
         wifi_last = null; press_next(); return;
@@ -307,7 +307,7 @@ press_next = function() {
         });
     };
     let configurable = button_model() == 'u30air' || button_model() == 'v50';
-    if (is_openwrt() && configurable && p[1] != 'short' && !(p[0] == KEY_POWER && p[1] == 'long') &&
+    if (is_immortalwrt() && configurable && p[1] != 'short' && !(p[0] == KEY_POWER && p[1] == 'long') &&
         (function_key(p[0]) || (button_model() == 'u30air' && p[0] == KEY_POWER))) {
         button_done(['/usr/libexec/unisoc-modem/buttons','run',p[0] == KEY_POWER ? 'power' : 'function',p[1],
             ...(p[2] ? ['asleep'] : [])], (code) => {
@@ -341,7 +341,7 @@ function button_click_cancel() {
 }
 function press(code, kind) {
     let configurable = (button_model() == 'u30air' && (function_key(code) || code == KEY_POWER)) || (button_model() == 'v50' && function_key(code));
-    if (!is_openwrt() || !configurable) { press_enqueue(code, kind); return; }
+    if (!is_immortalwrt() || !configurable) { press_enqueue(code, kind); return; }
     if (kind == 'long') {
         button_clicks[code]?.cancel(); button_clicks[code] = null;
         press_enqueue(code, kind); // Protected power hold never waits on a click.

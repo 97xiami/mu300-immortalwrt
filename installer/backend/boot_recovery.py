@@ -36,7 +36,7 @@ def boot_files(read, size, family, slot):
     try:
         for archive in archives(raw[:info['ramdisk_bytes']]):
             for name, content, mode in entries(archive):
-                if name == 'init' or name.startswith(('etc/mu300-', 'etc/e5/')):
+                if name == 'init' or name.startswith('etc/mu300-'):
                     if stat.S_IFMT(mode) == stat.S_IFREG:
                         files[name] = content
     except (LZ4BlockError, RuntimeError, ValueError) as error:
@@ -44,16 +44,18 @@ def boot_files(read, size, family, slot):
     return files
 
 
-def internal_proof(adapter, device, kernel_release, *, mode='part'):
+def internal_proof(adapter, device, kernel_release):
     """Identify a completed installation without relying on a functioning boot."""
+    if adapter.kind != 'mu300':
+        raise RecoveryRequired('Only MU300 installations are supported / 仅支持 MU300 系统')
     adb = adapter.adb
     storage = device['storage']
-    node = storage.get('ROOT', '') if mode == 'part' else (device.get('tf') or '').rsplit('/',1)[-1]
+    node = storage.get('ROOT', '')
     if not re.fullmatch(r'(?:mmcblk\d+(?:p[1-9][0-9]*)?|sd[a-z]+[1-9][0-9]*)', node):
         raise RecoveryRequired('Cannot locate the installed internal root for boot repair / 无法定位可修复启动的现有内置系统；请接入原系统盘或导入原安装记录')
-    if mode == 'part' and node == storage.get('DISK'):
+    if node == storage.get('DISK'):
         raise RecoveryRequired('Internal root cannot be the entire disk / 内置系统目标不能是整块磁盘')
-    capacity = storage['ROOT_SIZE']*512 if mode == 'part' else int(adb.shell('blockdev --getsize64 /dev/block/'+node,root=True).strip())
+    capacity = storage['ROOT_SIZE']*512
     idle = adb.shell('set -e; n='+node+'; h=$(ls -A /sys/class/block/$n/holders); '
                      'd=$(cat /sys/class/block/$n/dev); '
                      'm=$(awk -v n="$d" \'$3==n {print "BUSY"}\' /proc/self/mountinfo); '
@@ -68,24 +70,18 @@ def internal_proof(adapter, device, kernel_release, *, mode='part'):
         return raw[offset%512:offset%512+length]
     # A pending journal is not replayed by boot repair; normal Linux boot owns it.
     fs = Ext4Evidence(read, capacity, pending_journal=True)
-    prefix = 'openwrt/' if adapter.kind == 'mu300' else ''
-    paths = {'.mu300/boot-os': None} if prefix else {}
-    if mode == 'part':
-        paths.update({'openwrt/etc/mu300/desktop-mode':b'part'} if prefix else {'etc/e5/part-root':None})
+    prefix = 'immortalwrt/'
+    paths = {'.mu300/boot-os': None, 'immortalwrt/etc/mu300/desktop-mode': b'part'}
     paths[prefix+'etc/openwrt_release'] = None
     markers = {}
     for path, expected in paths.items():
         value = fs.file(path).strip()
         if expected is not None and value != expected:
             raise RecoveryRequired('Installed root layout differs / 已安装系统布局不符: '+path)
-        if path.endswith('openwrt_release') and not re.search(rb"(?m)^DISTRIB_ID=['\"]OpenWrt['\"]$", value):
-            raise RecoveryRequired('OpenWrt identity is missing / 缺少 OpenWrt 系统标记')
-        if path == '.mu300/boot-os' and value not in (b'android', b'openwrt'):
+        if path.endswith('openwrt_release') and not re.search(rb"(?m)^DISTRIB_ID=['\"]ImmortalWrt['\"]$", value):
+            raise RecoveryRequired('ImmortalWrt identity is missing / 缺少 ImmortalWrt 系统标记')
+        if path == '.mu300/boot-os' and value not in (b'android', b'immortalwrt'):
             raise RecoveryRequired('Unknown installed boot selector / 现有启动选择标记无效')
-        if path.endswith('part-root'):
-            disk = storage.get('DISK') or re.sub(r'(?:p)?\d+$', '', node)
-            if value not in (('e5root /dev/'+disk).encode(), ('e5root /dev/block/'+disk).encode()):
-                raise RecoveryRequired('Installed root belongs to another disk / 已安装系统标记指向另一块磁盘')
         markers[path] = hashlib.sha256(value).hexdigest()
     module_dir = prefix+'lib/modules/'+kernel_release
     directories = fs.directory(prefix+'lib/modules')
@@ -93,7 +89,7 @@ def internal_proof(adapter, device, kernel_release, *, mode='part'):
         raise RecoveryRequired('Use a package matching the installed kernel modules / 请使用与现有系统内核模块版本匹配的完整包修复启动；本次未写入系统: '+kernel_release)
     available = fs.directory(module_dir)
     candidates = ['sipc-core.ko', 'sprd-cpufreq-v2-driver.ko', 'sipc_wwan.ko',
-                  'sprd-cpufreq-v2.ko', 'u30pro-sprd-scufreq.ko']
+                  'sprd-cpufreq-v2.ko']
     selected = next((name for name in candidates if name in available), None)
     if selected is None:
         for folder in ('extra', 'modem', 'modules'):
@@ -109,7 +105,7 @@ def internal_proof(adapter, device, kernel_release, *, mode='part'):
     vermagic = re.search(rb'(?:^|\0)vermagic=([^\0]+)\0', module)
     if not vermagic or vermagic[1].split()[0].decode('ascii') != kernel_release:
         raise RecoveryRequired('Installed module version differs / 已安装模块版本与修复包不符')
-    return {'node':node, 'start':storage.get('ROOT_START') if mode == 'part' else None, 'capacity':capacity,
+    return {'node':node, 'start':storage.get('ROOT_START'), 'capacity':capacity,
             'uuid':fs.super[104:120].hex(), 'markers':markers, 'kernel_release':kernel_release,
             'module_vermagic':vermagic[1].decode('ascii')}
 
@@ -126,7 +122,7 @@ def prepare(adapter, device, *, force=False):
     before = digest_device(adapter.adb, target)
     header = adapter.adb.read(f'dd if={target} bs=512 count=8 2>/dev/null')
     command = header[44:1580].split(b'\0',1)[0].split() if header[:8] == b'ANDROID!' else []
-    if b'openwrt.uninstall=1' in command or any(v.startswith(b'e5.part_prepare=') for v in command):
+    if b'immortalwrt.uninstall=1' in command:
         raise RecoveryRequired('Offline partition work is pending; resume its record / 已有未完成的离线分区操作，请继续原记录')
     reason = None
     def read_boot(command):
@@ -141,39 +137,21 @@ def prepare(adapter, device, *, force=False):
     except ValueError as error:
         reason = str(error)
         files = {}
-    native_before = None
-    if adapter.kind == 'mu300' and getattr(adapter, 'package', {}).get('profile') in ('u30pro','f50pro'):
-        from .native_boot import codec
-        native_before = {name:digest_device(adapter.adb, '/dev/block/by-name/'+name+'_'+other)
-                         for name in ('vendor_boot','init_boot','dtbo')}
-        try:
-            codec().native_inspect_route(read_boot, lambda command:adapter.adb.shell(command,root=True), other)
-        except ValueError as error:
-            reason = str(error)
     init = files.get('init', b'')
     if b'part_prepare' in init and 'etc/mu300-desktop-prepare' in files:
         raise RecoveryRequired('Partition preparation is pending; resume the installation / 分区准备尚未完成，请继续原安装流程')
     if reason is None:
-        if adapter.kind == 'mu300':
-            mode = files.get('etc/mu300-desktop-root-mode', b'').strip()
-            healthy = (mode in (b'part', b'install-part') and device.get('existing') and
-                       b'/etc/mu300-desktop-storage.sh' in init or
-                       mode in (b'legacy', b'data-image') and bool(init) or
-                       files.get('etc/mu300-root-target', b'').strip() == b'auto' and b'ROOT_OFFSET=' in init or
-                       (mode == b'sd' or files.get('etc/mu300-root-target', b'').strip() == b'sd') and bool(device.get('tf')))
-        else:
-            declared = files.get('etc/e5/linux-slot', other.encode()).strip()
-            # E5's common init also supports userdata images and legacy roots;
-            # their absence from the partition inventory is not boot damage.
-            healthy = bool(init) and declared == other.encode()
+        mode = files.get('etc/mu300-desktop-root-mode', b'').strip()
+        healthy = (mode in (b'part', b'install-part') and device.get('existing') and
+                   b'/etc/mu300-desktop-storage.sh' in init or
+                   mode in (b'legacy', b'data-image') and bool(init) or
+                   files.get('etc/mu300-root-target', b'').strip() == b'auto' and b'ROOT_OFFSET=' in init)
         if not healthy:
             reason = 'Installed boot does not match the available system disk / 当前启动镜像与现有系统盘布局不匹配'
     if force:
         reason = 'Rebuild requested for a failed boot / 已选择重建启动镜像以处理启动失败'
     info = {'version':1, 'required':bool(reason), 'target':target, 'slot':other,
             'android_slot':slot, 'before_sha256':before}
-    if native_before is not None:
-        info.update(native_before=native_before, targets=['boot_'+other,'vendor_boot_'+other,'init_boot_'+other,'dtbo_'+other])
     image = None
     if reason:
         base = base_boot(adapter)
@@ -182,24 +160,15 @@ def prepare(adapter, device, *, force=False):
         if not match:
             raise ValueError('Package kernel version is unavailable / 安装包内核版本无法识别')
         release = match[1].decode('ascii')
-        sd_route = files.get('etc/mu300-desktop-root-mode',b'').strip() == b'sd' or files.get('etc/mu300-root-target',b'').strip() == b'sd'
-        mode = 'sd' if device.get('tf') and (sd_route or not device.get('existing')) else 'part'
-        proof = internal_proof(adapter, device, release, mode=mode)
+        proof = internal_proof(adapter, device, release)
         live = adapter.adb.read('dd if=/dev/block/by-name/misc bs=1 skip=2048 count=32 2>/dev/null')
-        if adapter.kind == 'mu300':
-            module = adapter.legacy.module(adapter.root)
-            image = module.build(base, adapter.root/'desktop/files/boot', mode, live, slot)
-        else:
-            image = adapter.legacy.slot_api()['bind_boot'](base, live, slot)
+        module = adapter.legacy.module(adapter.root)
+        image = module.build(base, adapter.root/'desktop/files/boot', 'part', live, slot)
         if len(image) != size or image[4096:4096+kernel_bytes] != base[4096:4096+kernel_bytes]:
             raise ValueError('Invalid rebuilt boot / 重建启动镜像校验失败')
-        info.update(reason=reason, layout=mode, root=proof, sha256=hashlib.sha256(image).hexdigest())
+        info.update(reason=reason, layout='part', root=proof, sha256=hashlib.sha256(image).hexdigest())
     if digest_device(adapter.adb, target) != before:
         raise RecoveryRequired('Boot changed during inspection; check again / 检查期间启动分区发生变化，请重新检查')
-    if native_before is not None:
-        for name, expected in native_before.items():
-            if digest_device(adapter.adb, '/dev/block/by-name/'+name+'_'+other) != expected:
-                raise RecoveryRequired('Native boot changed during inspection / 检查期间原生启动分区发生变化')
     return info, image
 
 
@@ -216,11 +185,8 @@ def repair(adapter, device, info):
     image = ctx.directory/'boot-repair.img'
     if not image.is_file() or sha(image) != info['sha256']:
         raise RecoveryRequired('Prepared boot image is missing or changed; inspect a new plan / 修复镜像缺失或变化，请重新检查启动计划')
-    if internal_proof(adapter, device, info['root']['kernel_release'],mode=info['layout']) != info['root']:
+    if internal_proof(adapter, device, info['root']['kernel_release']) != info['root']:
         raise RecoveryRequired('Installed root changed after confirmation / 确认后系统分区身份或模块版本发生变化，请重新检查')
-    if info.get('native_before') is not None:
-        from .native_boot import repair_android
-        return repair_android(adapter, device, info, image)
     destination = ctx.directory/'boot-repair-backup'
     destination.mkdir(exist_ok=True)
     before = destination/('boot_'+info['slot']+'.img')
@@ -240,8 +206,8 @@ def repair(adapter, device, info):
     ctx.effect('backup-boot-repair', backup, retry_safe=True)
     if not before.is_file() or sha(before) != info['before_sha256']:
         raise RecoveryRequired('Original boot backup is missing or damaged / 原启动镜像备份缺失或损坏')
-    remote = '/data/local/tmp/openwrt-boot-repair-'+ctx.record['id']
-    if not re.fullmatch(r'/data/local/tmp/openwrt-boot-repair-[a-f0-9-]+', remote):
+    remote = '/data/local/tmp/immortalwrt-boot-repair-'+ctx.record['id']
+    if not re.fullmatch(r'/data/local/tmp/immortalwrt-boot-repair-[a-f0-9-]+', remote):
         raise ValueError('Invalid boot repair transaction ID')
     worker = remote+'/write.sh'
     def write():

@@ -179,7 +179,7 @@ install_part_pending() {
 
     # 3. the image, through the whole disk at the partition's offset (the
     #    kernel's table for this boot predates it)
-    echo "4/6 writing OpenWrt into the partition" > /run/part-status
+    echo "4/6 writing ImmortalWrt into the partition" > /run/part-status
     mount -t "$datafs" -o "$dataopts" "$dev" "$mp" || { part_fail 'payload remount failed'; return 1; }
     img="$mp/mu300linux/part-install.img.gz" dft="$mp/mu300linux/device-files.tar"
     [ -f "$img" ] || { umount "$mp"; part_fail 'staged image missing'; return 1; }
@@ -205,7 +205,7 @@ install_part_pending() {
     wait "$producer"; unpack_rc=$?
     rm -f /run/part-worker /run/part-pipe /run/part-disk
     [ "$write_rc:$unpack_rc" = 0:0 ] || { umount "$mp"; part_fail 'image write'; return 1; }
-    # 4. the new MU300 container: OpenWrt and its device runtime are already in the image
+    # 4. the new MU300 container: ImmortalWrt and its device runtime are already in the image
     lo=$(losetup -f) && losetup -o $((pstart * 512)) "$lo" "$disk" ||
         { umount "$mp"; part_fail 'root loop failed'; return 1; }
     echo "4/6 verifying the complete written image" > /run/part-status
@@ -238,17 +238,17 @@ install_part_pending() {
     if mount -t ext4 "$lo" /part-root; then
         if [ -f "$dft" ]; then
             tar -xf "$dft" -C /part-root || { umount /part-root; losetup -d "$lo"; umount "$mp"; part_fail 'firmware archive'; return 1; }
-            sha256sum "$dft" | cut -d' ' -f1 > /part-root/openwrt/etc/mu300/device-files.stamp
+            sha256sum "$dft" | cut -d' ' -f1 > /part-root/immortalwrt/etc/mu300/device-files.stamp
             log "stage=part-install device-files"
         fi
-        [ -x /part-root/openwrt/sbin/init ] && [ -s /part-root/openwrt/lib/firmware/wcnmodem.bin ] ||
+        [ -x /part-root/immortalwrt/sbin/init ] && [ -s /part-root/immortalwrt/lib/firmware/wcnmodem.bin ] ||
             { umount /part-root; losetup -d "$lo"; umount "$mp"; part_fail 'incomplete system'; return 1; }
         mkdir -p /part-root/.mu300
-        echo openwrt > /part-root/.mu300/boot-os
+        echo immortalwrt > /part-root/.mu300/boot-os
         echo 5 > /part-root/.mu300/boot-attempts
         echo 0 > /part-root/.mu300/boot-tries
-        echo linux > /part-root/openwrt/etc/mu300/default-boot
-        echo part > /part-root/openwrt/etc/mu300/desktop-mode
+        echo linux > /part-root/immortalwrt/etc/mu300/default-boot
+        echo part > /part-root/immortalwrt/etc/mu300/desktop-mode
         sync
         umount /part-root || { part_fail 'root unmount'; return 1; }
     else

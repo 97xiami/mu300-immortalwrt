@@ -5,7 +5,7 @@
     resize-last-partition.py GPT_DUMP --name userdata --fill           [--out NEW_GPT]
     resize-last-partition.py GPT_DUMP --name userdata --show
 
-GPT_DUMP is the first 34 sectors of the disk plus the last 33, as taken by install.sh; --out writes the same
+GPT_DUMP is the first 34 sectors of the disk plus the last 33, as taken by the host tools; --out writes the same
 two pieces back with one partition entry changed, for the caller to write to the device.
 
 Only the **last** partition can be resized, and the tool refuses if the named one is not it. That is the whole

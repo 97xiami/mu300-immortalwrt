@@ -1,6 +1,6 @@
-"""Device-based removal of a verified internal OpenWrt partition.
+"""Device-based removal of a verified internal ImmortalWrt partition.
 
-Planning never changes GPT, boot or userdata. An owned, idle OpenWrt filesystem
+Planning never changes GPT, boot or userdata. An owned, idle ImmortalWrt filesystem
 may replay its journal before evidence is accepted. GPT changes run offline;
 stock Android owns encrypted F2FS growth, and recovery owns explicit resets.
 """
@@ -69,10 +69,10 @@ def device_layout(current, sectors, name):
             entry[16:32] == bytes(16) or entry[48:56] != bytes(8) or
             root['start'] % 2048 or (root['end']+1) % 2048 or
             root['end']-root['start']+1 < 4194304):
-        raise RecoveryRequired('Unsupported OpenWrt partition type, identity or alignment / OpenWrt 分区类型、身份或对齐方式不受支持')
+        raise RecoveryRequired('Unsupported ImmortalWrt partition type, identity or alignment / ImmortalWrt 分区类型、身份或对齐方式不受支持')
     if any(updated[(p['n']-1)*128+16:(p['n']-1)*128+32] == entry[16:32]
            for p in info['parts'] if p['n'] != root['n']):
-        raise RecoveryRequired('OpenWrt partition GUID is duplicated / OpenWrt 分区 GUID 存在重复')
+        raise RecoveryRequired('ImmortalWrt partition GUID is duplicated / ImmortalWrt 分区 GUID 存在重复')
     expands = root['start'] == data['end']+1
     target = {**data,'end':root['end']} if expands else data
     updated[(root['n']-1)*128:root['n']*128] = bytes(128)
@@ -103,7 +103,7 @@ def restored_layout(original, current, sectors, name):
         expected_size = ((prior['end']-prior['start']+1-(root['end']-root['start']+1))//2048)*2048
         if (root['start'] != data['end']+1 or root['end'] > prior['end'] or
                 data['end']-data['start']+1 != expected_size):
-            raise RecoveryRequired('OpenWrt is not inside the proven reclaimed userdata range / OpenWrt 不在原缩容范围内')
+            raise RecoveryRequired('ImmortalWrt is not inside the proven reclaimed userdata range / ImmortalWrt 不在原缩容范围内')
     elif prior['end'] != data['end'] or not any(
             a <= root['start'] and root['end'] < a+n for a, n in old['gaps']):
         raise RecoveryRequired('Unallocated-space origin cannot be proven / 无法确认原未分配空间范围')
@@ -180,13 +180,15 @@ def bcb_handoff(before, after):
 
 
 def prepare(adapter, store, device, authorize_reset=None):
+    if adapter.kind != 'mu300':
+        raise RecoveryRequired('Only MU300 installations are supported / 仅支持 MU300 系统')
     if device.get('readiness') != 'ready' or not device.get('existing'):
-        raise RecoveryRequired('Boot rooted Android with an installed internal partition / 请先启动有 root 的 Android，并确认存在内置 OpenWrt 分区')
+        raise RecoveryRequired('Boot rooted Android with an installed internal partition / 请先启动有 root 的 Android，并确认存在内置 ImmortalWrt 分区')
     storage = device['storage']; total = storage['DISK_SIZE']
     space = adapter.read_gpt(storage)
     current = (space['first'], space['last'])
-    name = 'e5root' if adapter.kind == 'e5' else 'mu300root'
-    region = adapter.kind == 'mu300' and storage.get('ROOT_LAYOUT') == mu300_region.LAYOUT
+    name = 'mu300root'
+    region = storage.get('ROOT_LAYOUT') == mu300_region.LAYOUT
     # Installation history is not an input to removal. Old, conflicting or
     # deleted records cannot change the extent that is actually on this disk.
     if region:
@@ -214,7 +216,6 @@ def prepare(adapter, store, device, authorize_reset=None):
                 raise ValueError(reason)
             if device.get('encrypted') is True and volume['filesystem'] == 'f2fs':
                 android_growth_boot.capability(adapter.adb)
-                android_growth_boot.identity_helper({'device':device},adapter)
                 volume = inspect_android_growth(adapter,device,volume)
                 action = 'grow-android-f2fs'
             else:
@@ -240,7 +241,7 @@ def prepare(adapter, store, device, authorize_reset=None):
     wipe = action == 'reset'
     plan = {'method':'uninstall','target':storage['ROOT'],'wipe':wipe,'two_stage':True,'offline':True,
             'data_action':action,'preservation_error':reason,
-            'grow':False, 'openwrt_bytes':(root['end']-root['start']+1)*512,
+            'grow':False, 'immortalwrt_bytes':(root['end']-root['start']+1)*512,
             'android_bytes':(data['end']-data['start']+1)*512,
             'previous_android_bytes':device['userdata_bytes'],
             'reclaimed_bytes':(data['end']-data['start']+1)*512-device['userdata_bytes'],
@@ -296,7 +297,7 @@ def pending_removal(service, adapter, device, header):
 def _pending_removal(service, adapter, device, header, candidates):
     current = adapter.read_gpt(device['storage'])
     snapshots = (current['first'], current['last'])
-    maintenance = b'openwrt.uninstall=1' in header[44:1580].split(b'\0',1)[0].split()
+    maintenance = b'immortalwrt.uninstall=1' in header[44:1580].split(b'\0',1)[0].split()
     for record in candidates:
         try:
             worker = Uninstaller(None, Context(service.store,record,lambda *_:None), adapter)
@@ -343,30 +344,24 @@ class Uninstaller:
         if set(self.files) != required or version not in (1,2,3,4) or self.r['plan'].get('method') != 'uninstall':
             raise RecoveryRequired('Incomplete uninstall journal / 卸载记录不完整')
         storage = self.r['device']['storage']
-        if (self.r['package'].get('adapter') not in ('e5','mu300') or
+        if (self.r['package'].get('adapter') != 'mu300' or
                 not re.fullmatch(r'(?:mmcblk[0-9]+p|sd[a-z]+)[1-9][0-9]*',storage.get('NODE',''))):
             raise RecoveryRequired('Invalid uninstall disk node / 卸载记录中的磁盘节点无效')
         total = storage['DISK_SIZE']
         before = (self.files['before-first'],self.files['before-last'])
         after = (self.files['after-first'],self.files['after-last'])
-        family = self.r['package']['adapter']
-        name = 'e5root' if family == 'e5' else 'mu300root'
+        name = 'mu300root'
         if version in (3,4):
             if version == 4:
-                if family != 'mu300' or self.meta.get('root_layout') != mu300_region.LAYOUT or storage.get('ROOT_LAYOUT') != mu300_region.LAYOUT:
+                if self.meta.get('root_layout') != mu300_region.LAYOUT or storage.get('ROOT_LAYOUT') != mu300_region.LAYOUT:
                     raise RecoveryRequired('Raw region is not a MU300 installation')
                 calculated, prior, root, expands = mu300_region.layout(before,total,self.meta['root_start'],self.meta['root_size'])
             else:
                 calculated, prior, root, expands = device_layout(before,total,name)
             proof = self.meta.get('installation_evidence',{})
-            paths = {'etc/e5/part-root','etc/openwrt_release'} if family == 'e5' else {
-                'openwrt/etc/mu300/desktop-mode','.mu300/boot-os','openwrt/etc/openwrt_release'}
-            if family == 'mu300' and 'upstream_os' in proof:
+            paths = {'immortalwrt/etc/mu300/desktop-mode','.mu300/boot-os','immortalwrt/etc/openwrt_release'}
+            if 'upstream_os' in proof:
                 paths = mu300_region.marker_paths(proof)
-            if proof.get('maintenance'):
-                if family != 'mu300' or self.r['package'].get('profile') not in ('u30pro','f50pro') or version != 3 or 'upstream_os' in proof:
-                    raise RecoveryRequired('Maintenance removal profile differs / 维护卸载的机型或布局不符')
-                paths.add('openwrt/etc/mu300/platform')
             if version == 4 and (not re.fullmatch('[a-f0-9]{64}',proof.get('region_header_sha256','')) or
                     'upstream_os' not in proof or storage.get('ROOT_START') != root['start'] or storage.get('ROOT_SIZE') != self.meta['root_size']):
                 raise RecoveryRequired('Upstream region evidence differs / 上游区域身份与记录不符')
@@ -409,7 +404,7 @@ class Uninstaller:
                 self.r['plan']['target'] != expected_nodes[name] or self.r['plan']['wipe'] is not wipe or
                 self.r['plan']['android_bytes'] != (prior['end']-prior['start']+1)*512 or
                 self.r['plan']['reclaimed_bytes'] != self.r['plan']['android_bytes']-storage['SIZE']*512 or
-                self.r['plan']['openwrt_bytes'] != (root['end']-root['start']+1)*512):
+                self.r['plan']['immortalwrt_bytes'] != (root['end']-root['start']+1)*512):
             raise RecoveryRequired('Uninstall plan/snapshot geometry differs / 卸载计划与分区快照范围不符')
         if version == 4 and (self.r['plan'].get('root_layout') != mu300_region.LAYOUT or
                             self.r['plan'].get('root_offset_bytes') != root['start']*512):
@@ -446,7 +441,7 @@ class Uninstaller:
                 info['first'] = self.files['before-first']
                 root = mu300_region.geometry(info,self.meta['root_start'],self.meta['root_size'])
             else:
-                root = partition(info,'e5root' if self.adapter.kind == 'e5' else 'mu300root')
+                root = partition(info,'mu300root')
             original_boot = None
             if self.r.get('uninstall_retry_linux_sha256'):
                 other = 'b' if device['slot'] == '_a' else 'a'
@@ -456,7 +451,7 @@ class Uninstaller:
                     raise RecoveryRequired('Original Linux boot backup is damaged / 原 Linux 启动备份已损坏')
                 original_boot = path.read_bytes()
             if inspect_installation(self.adapter,device,root,boot_backup=original_boot) != self.meta['installation_evidence']:
-                raise RecoveryRequired('Installed OpenWrt changed; create a new removal plan / 设备上的 OpenWrt 已变化，请重新生成卸载计划')
+                raise RecoveryRequired('Installed ImmortalWrt changed; create a new removal plan / 设备上的 ImmortalWrt 已变化，请重新生成卸载计划')
         tools = {}
         if self.meta.get('action','').startswith('grow-'):
             volume = android_volume(adb,device)
@@ -475,9 +470,7 @@ class Uninstaller:
         slot = device['slot'].removeprefix('_'); other = 'b' if slot == 'a' else 'a'
         with debug_output(self.ctx):
             if not self.r.get('uninstall_retry_linux_sha256'):
-                inspect_linux_boot(adb.read, int(adb.shell('blockdev --getsize64 /dev/block/by-name/boot_'+other,root=True)), self.adapter.kind, other,
-                    allow_uninstall=(getattr(self.adapter,'package',{}).get('profile') in ('u30pro','f50pro') and
-                                     bool(self.meta.get('installation_evidence',{}).get('maintenance'))))
+                inspect_linux_boot(adb.read, int(adb.shell('blockdev --getsize64 /dev/block/by-name/boot_'+other,root=True)), self.adapter.kind, other)
             self.adapter.backup(device)
         self.ctx.stage('uninstall_prepare')
         if self.layout_state() != 'before':
@@ -494,7 +487,7 @@ class Uninstaller:
         android[12], android[14] = (0x9f,0x1e) if slot == 'a' else (0x1e,0x9f)
         struct.pack_into('<I',android,28,zlib.crc32(android[:28]))
         bcb = bytearray(2048); bcb[:13] = b'boot-recovery'
-        message = b'recovery\n--wipe_data\n--reason=openwrt-uninstall\n'
+        message = b'recovery\n--wipe_data\n--reason=immortalwrt-uninstall\n'
         bcb[64:64+len(message)] = message
         boot_bytes = (backup/('boot_'+slot+'.bin')).stat().st_size
         android_sha = sha(backup/('boot_'+slot+'.bin'))
@@ -506,7 +499,7 @@ class Uninstaller:
             linux_header = stream.read(4096)
         if android_header[:8] != b'ANDROID!' or android_header == linux_header:
             raise RecoveryRequired('Current Android boot cannot be distinguished from Linux / 无法区分当前 Android 与 Linux 启动镜像')
-        nodes = self.meta['nodes']; rootname = 'e5root' if self.adapter.kind == 'e5' else 'mu300root'
+        nodes = self.meta['nodes']; rootname = 'mu300root'
         request = [device['cid'],storage_io.disk_node(device['storage']['NODE']),nodes['userdata'],nodes[rootname],
                    nodes['misc'],nodes['boot_'+slot],nodes['boot_'+other]]
         request += [self.meta[k] for k in ('total','front','tail','root_start','root_size')]
@@ -517,23 +510,20 @@ class Uninstaller:
                         volume['filesystem_bytes'],volume.get('uuid','0'*32)]
         if self.meta['version'] == 4:
             request += ['region',self.meta['installation_evidence']['region_header_sha256']]
-        files = {'openwrt-uninstall/'+name:content for name,content in self.files.items()}
+        files = {'immortalwrt-uninstall/'+name:content for name,content in self.files.items()}
         files.update(tools)
-        files['openwrt-uninstall/storage.sh'] = storage_io.library(self.adapter.root, self.adapter.kind).encode()
-        files.update({'openwrt-uninstall/request':(':'.join(map(str,request))+'\n').encode(),
-                      'openwrt-uninstall/before-bcb':before_bcb,
-                      'openwrt-uninstall/recovery-bcb':bytes(bcb) if self.r['plan']['wipe'] else bytes(2048),
-                      'openwrt-uninstall/android-bc':bytes(android)})
-        files['openwrt-uninstall/SHA256SUMS'] = ''.join(hashlib.sha256(content).hexdigest()+'  '+name.removeprefix('openwrt-uninstall/')+'\n'
+        files['immortalwrt-uninstall/storage.sh'] = storage_io.library(self.adapter.root, self.adapter.kind).encode()
+        files.update({'immortalwrt-uninstall/request':(':'.join(map(str,request))+'\n').encode(),
+                      'immortalwrt-uninstall/before-bcb':before_bcb,
+                      'immortalwrt-uninstall/recovery-bcb':bytes(bcb) if self.r['plan']['wipe'] else bytes(2048),
+                      'immortalwrt-uninstall/android-bc':bytes(android)})
+        files['immortalwrt-uninstall/SHA256SUMS'] = ''.join(hashlib.sha256(content).hexdigest()+'  '+name.removeprefix('immortalwrt-uninstall/')+'\n'
             for name,content in files.items()).encode()
-        if self.adapter.kind == 'e5':
-            base = (self.adapter.root/'files/boot.img').read_bytes()
-        else:
-            base = self.adapter.legacy.payload_file(self.adapter.root,'boot-linux.img').read_bytes()
-        image = build(base,self.adapter.kind,files,android_slot=slot)
+        base = self.adapter.legacy.payload_file(self.adapter.root,'boot-linux.img').read_bytes()
+        image = build(base,'mu300',files)
         path = self.folder/'boot-uninstall.img'; path.write_bytes(image)
         (self.folder/'trial.bin').write_bytes(trial)
-        remote = '/data/local/tmp/openwrt-uninstall-'+self.r['id']
+        remote = '/data/local/tmp/immortalwrt-uninstall-'+self.r['id']
         self.r['uninstall_remote'] = remote
         self.r['uninstall_boot_sha256'] = sha(path)
         self.r['uninstall_android_sha256'] = android_sha
@@ -566,15 +556,7 @@ class Uninstaller:
         def commit_boot():
             # Cancellation is deferred by Context.effect. Do not terminate a
             # boot write because a host-side command deadline expired.
-            if getattr(self.adapter,'package',{}).get('profile') in ('u30pro','f50pro'):
-                from .native_boot import write_android
-                record = write_android(self.adapter,device,path,trial,'uninstall/native',
-                    before_write=layout_checks+bcb_guard+
-                        '[ "$(sha256sum /dev/block/by-name/boot_'+slot+' | cut -d" " -f1)" = '+android_sha+' ]; ',
-                    before_misc=bcb_update,preserve_bcb=True)
-                self.r['uninstall_boot_sha256'] = record['planned']['boot']
-            else:
-                adb.shell(script,root=True,timeout=None)
+            adb.shell(script,root=True,timeout=None)
             self.r['uninstall_armed'] = True
             self.ctx.store.save(self.r)
         self.ctx.effect('uninstall-arm',commit_boot)
@@ -608,7 +590,6 @@ class Uninstaller:
             self.arm(device)
         else:
             self.r['uninstall_armed'] = True
-        retry_before = False
         while True:
             self.ctx.boundary()
             try:
@@ -619,10 +600,6 @@ class Uninstaller:
                 elif device.get('boot_id') == self.r.get('uninstall_wait_boot_id',self.r['device'].get('boot_id')):
                     self.ctx.stage('uninstall_offline','waiting_user',reboot_manually=True)
                 elif self.layout_state() == 'before':
-                    if (self.resume_growth and not self.r['plan']['wipe'] and
-                            getattr(self.adapter,'package',{}).get('profile') in ('u30pro','f50pro')):
-                        retry_before = True
-                        break
                     raise RecoveryRequired('Android returned before offline removal completed. Keep backups and export diagnostics. / Android 已返回但离线卸载未完成，请保留备份并导出诊断。')
                 else:
                     break
@@ -632,10 +609,6 @@ class Uninstaller:
                 raise Cancelled()
         # No reboot is expected during final checks/boot cleanup. A command or
         # write failure here must be reported, rather than hidden in a wait loop.
-        if retry_before:
-            if self.retry_native_removal(device):
-                return self.run()
-            raise RecoveryRequired('Uninstall layout changed before retry / 重试前卸载布局已变化，请重新核对')
         if self.r.get('uninstall_android_growth_attempted'):
             if android_growth_boot.restore(self,device):
                 self.r['uninstall_wait_boot_id']=device['boot_id'];self.ctx.store.save(self.r)
@@ -661,40 +634,6 @@ class Uninstaller:
                 android_growth_boot.stage(self,device,volume)
                 return self.run()
         return self.finish(device)
-
-    def retry_native_removal(self, device):
-        """An explicit retry may replace a proven, unexecuted native worker.
-
-        No retry loop: consume the recheck before staging another one-shot.
-        All boot containers and both GPT copies must still match the saved
-        operation. The ordinary arm path rechecks installation and userdata
-        evidence, retains the original backups, and commits misc last.
-        """
-        if (getattr(self.adapter,'package',{}).get('profile') not in ('u30pro','f50pro') or
-                self.r['plan']['wipe'] or self.layout_state() != 'before'):
-            return False
-        from .native_boot import native_receipt
-        previous = native_receipt(self.adapter,device,'uninstall/native',self.folder/'boot-uninstall.img')
-        if not previous or not previous.get('committed'):
-            raise RecoveryRequired('Native uninstall write is not verified / 原生卸载启动写入未校验，不能重新准备')
-        slot = device['slot'].removeprefix('_'); other = 'b' if slot == 'a' else 'a'
-        adb = self.adapter.adb
-        actual = adb.shell('sha256sum /dev/block/by-name/boot_'+slot,root=True).split()
-        if not actual or actual[0] != self.r.get('uninstall_android_sha256'):
-            raise RecoveryRequired('Android boot changed after uninstall preparation / 卸载准备后 Android 启动镜像已变化')
-        for name in ('boot','vendor_boot','init_boot','dtbo'):
-            actual = adb.shell('sha256sum /dev/block/by-name/'+name+'_'+other,root=True).split()
-            if not actual or actual[0] != previous['planned'].get(name):
-                raise RecoveryRequired('Pending native uninstall container changed / 待执行原生卸载启动分区已变化: '+name)
-        self.resume_growth = False
-        self.r.pop('uninstall_recheck',None)
-        self.r['uninstall_retry_linux_sha256'] = previous['planned']['boot']
-        self.r['uninstall_wait_boot_id'] = device['boot_id']
-        self.r['effects'].pop('uninstall-arm')
-        self.ctx.store.save(self.r)
-        self.ctx.log('Confirmed unchanged GPT, Android and native boot containers; rebuilding the offline uninstall request for this explicit retry / 已核实分区表、Android 和原生启动分区未变化，正在为本次重试重新准备离线卸载',scope='uninstall')
-        self.arm(device)
-        return True
 
     def rearm_growth(self, device):
         """Explicit retry re-arms only the same pending worker through misc."""
@@ -749,7 +688,7 @@ class Uninstaller:
             self.r['effects'].pop('uninstall-grow-rearm',None)
             self.ctx.store.save(self.r)
         if current != trial:
-            remote = '/data/local/tmp/openwrt-uninstall-'+self.r['id']+'-grow'
+            remote = '/data/local/tmp/immortalwrt-uninstall-'+self.r['id']+'-grow'
             adb.shell('umask 077; mkdir -p '+remote+'; chown 2000:2000 '+remote+'; chmod 700 '+remote,root=True)
             for filename,content in (('before-bc',before),('trial-bc',trial)):
                 local=self.folder/('grow-'+filename);local.write_bytes(content)
@@ -773,11 +712,6 @@ class Uninstaller:
 
     def recover_arm(self):
         """Recover boot staging by exact readback; never replay a completed GPT edit."""
-        if getattr(self.adapter,'package',{}).get('profile') in ('u30pro','f50pro'):
-            from .native_boot import native_receipt
-            receipt = native_receipt(self.adapter,self.r['device'],'uninstall/native',self.folder/'boot-uninstall.img')
-            if receipt:
-                self.r['uninstall_boot_sha256'] = receipt['planned']['boot']
         if (not re.fullmatch('[a-f0-9]{64}',self.r.get('uninstall_boot_sha256','')) or
                 not (self.folder/'trial.bin').is_file() or not (self.ctx.directory/'backup/misc.bin').is_file()):
             raise RecoveryRequired('Uninstall staging was interrupted without sufficient readback evidence / 卸载准备中断且回读证据不足，请保留备份恢复')
@@ -821,9 +755,6 @@ class Uninstaller:
                 return None
             if bc != trial or target != self.r.get('uninstall_boot_sha256'):
                 raise RecoveryRequired('Interrupted boot/misc readback is not recognized / 中断的 boot/misc 回读不符合已保存记录，请保留备份恢复')
-            if getattr(self.adapter,'package',{}).get('profile') in ('u30pro','f50pro'):
-                from .native_boot import codec
-                codec().native_inspect_route(adb.read,lambda command:adb.shell(command,root=True),other)
         self.r['effects']['uninstall-arm'] = {'state':'done','time':time.time(),'result':'verified by recovery readback'}
         if 'uninstall-arm' not in self.r['completed']:
             self.r['completed'].append('uninstall-arm')
@@ -865,7 +796,7 @@ class Uninstaller:
         uninstall_bcb(bcb)
         self.finish_boot(device,bcb=bcb)
         self.r['uninstall_growth_pending']=False
-        remote = '/data/local/tmp/openwrt-uninstall-'+self.r['id']
+        remote = '/data/local/tmp/immortalwrt-uninstall-'+self.r['id']
         try:
             android_growth_boot.cleanup(self)
             # Fixed filenames in this transaction's own staging directories.
@@ -877,7 +808,7 @@ class Uninstaller:
             self.ctx.log('Uninstall verified; temporary staging cleanup can be retried: '+str(error),level='warning',scope='cleanup')
         self.r['result'] = {'uninstalled':True,'filesystem_bytes':volume['filesystem_bytes'],
                             'android_bytes':device['userdata_bytes'],'reclaimed_bytes':self.r['plan']['reclaimed_bytes'],
-                            'released_bytes':self.r['plan']['openwrt_bytes'],
+                            'released_bytes':self.r['plan']['immortalwrt_bytes'],
                             'backup_directory':str(self.ctx.directory/'backup'),'url':'','temporary':False,
                             'prior_data_identity_changed':bool(self.r.get('uninstall_identity_changed'))}
         self.ctx.stage('complete','completed')
@@ -911,9 +842,6 @@ class Uninstaller:
             checksums[post_reset.name] = sha(post_reset)
             atomic_json(self.ctx.directory/'backup/checksums.json',checksums)
         normalized_bcb = uninstall_bcb(bcb) if bcb is not None else None
-        if getattr(self.adapter,'package',{}).get('profile') in ('u30pro','f50pro'):
-            from .native_boot import restore_android_companions
-            restore_android_companions(self.adapter,device)
         if source_hash == target_hash and bc == desired and bcb == normalized_bcb:
             entry = self.r['effects'].get('uninstall-final-boot')
             if entry:
@@ -922,7 +850,7 @@ class Uninstaller:
                 self.ctx.store.save(self.r)
             return
         self.ctx.stage('uninstall_restore_boot')
-        remote = '/data/local/tmp/openwrt-uninstall-'+self.r['id']+'-finish'
+        remote = '/data/local/tmp/immortalwrt-uninstall-'+self.r['id']+'-finish'
         adb.shell('umask 077; mkdir -p '+remote+'; chown 2000:2000 '+remote+'; chmod 700 '+remote,root=True)
         local = self.folder/'android-final-bc'; local.write_bytes(desired)
         push_chunks(adb.call,lambda script:adb.shell(script,root=True),local,remote+'/android-bc',self.ctx)

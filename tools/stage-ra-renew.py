@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Install the common RS-only lifetime watcher in an offline OpenWrt root."""
+"""Install the common RS-only lifetime watcher in an offline ImmortalWrt root."""
 import argparse
 import ast
 import os
@@ -10,7 +10,7 @@ TOP = Path(__file__).resolve().parents[1]
 
 def stage(root, overlay=None):
     root = Path(root).resolve()
-    overlay = Path(overlay) if overlay else TOP/'openwrt/overlay'
+    overlay = Path(overlay) if overlay else TOP/'immortalwrt/overlay'
     if root == Path('/') or not root.is_dir():
         raise ValueError('Expected an existing offline root')
     paths = ('usr/sbin/unisoc-ra-renew', 'etc/init.d/unisoc-ra-renew')

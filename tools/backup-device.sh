@@ -1,5 +1,5 @@
 #!/bin/sh
-# Back up the partitions that cannot be replaced from anyone else's firmware. Run on a macOS/Linux host with the
+# Back up the partitions that cannot be replaced from anyone else's firmware. Run on a Linux host with the
 # device in rooted Android (adb + su), ideally BEFORE installing anything.
 #
 #   tools/backup-device.sh [OUTDIR]        per-device data + bootloader chain (default: backup/<date>)

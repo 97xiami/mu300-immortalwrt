@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Run commands on the MU300 over telnet (busybox telnetd + /bin/login). stdlib only.
-usage: mu300-telnet.py 'command'   env: MU300_HOST (192.168.77.1), MU300_USER/MU300_PASS (ubuntu)"""
+usage: mu300-telnet.py 'command'   env: MU300_HOST (192.168.77.1), MU300_USER/MU300_PASS (root)"""
 import os, re, socket, sys, time
 IAC, DONT, DO, WONT, WILL, SB, SE = 255, 254, 253, 252, 251, 250, 240
 
@@ -35,8 +35,8 @@ def read_until(sock, needles, timeout):
     return buf
 
 s = socket.create_connection((os.environ.get('MU300_HOST', '192.168.77.1'), 23), 10)
-read_until(s, [b'login: '], 15); s.sendall(os.environ.get('MU300_USER', 'ubuntu').encode() + b'\r\n')
-read_until(s, [b'assword: '], 15); s.sendall(os.environ.get('MU300_PASS', 'ubuntu').encode() + b'\r\n')
+read_until(s, [b'login: '], 15); s.sendall(os.environ.get('MU300_USER', 'root').encode() + b'\r\n')
+read_until(s, [b'assword: '], 15); s.sendall(os.environ.get('MU300_PASS', 'root').encode() + b'\r\n')
 read_until(s, [b'$ ', b'# '], 20)
 tag = 'MU300END%d' % int(time.time())
 s.sendall(('stty -echo; %s; echo; echo %s\r\n' % (' '.join(sys.argv[1:]), tag)).encode())

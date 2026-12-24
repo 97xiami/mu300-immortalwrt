@@ -1,9 +1,8 @@
-"""Build the portable Tauri release on Windows x64 or Apple Silicon macOS."""
+"""Build the portable Tauri release on Windows x64 or Linux x86_64."""
 import argparse
 import json
 import os
 import platform
-import plistlib
 from pathlib import Path
 import shutil
 import subprocess
@@ -12,7 +11,7 @@ import urllib.request
 import zipfile
 
 from package_gui import sources, digest
-from resources import asset, ASSETS
+from resources import asset
 
 HERE = Path(__file__).resolve().parent
 
@@ -24,18 +23,11 @@ def run(*args, cwd=HERE):
 def native_platform(system=None, machine=None):
     system = sys.platform if system is None else system
     machine = platform.machine() if machine is None else machine
-    if system == 'darwin' and machine == 'arm64':
-        return 'macos-arm64'
     if system == 'win32' and machine.lower() in ('amd64', 'x86_64'):
         return 'windows-x64'
-    raise ValueError('Build natively on Windows x64 or Apple Silicon macOS (Rust 1.90, Node and Python required).')
-
-
-def generator_data_args():
-    # Directory collection also picks up Linux/macOS bytecode left by tests.
-    # Freeze only the source-owned inventory shared with other build paths.
-    return [part for name in sorted(ASSETS) if name.startswith('generator/')
-            for part in ('--add-data',str(asset(name))+os.pathsep+str(Path(name).parent))]
+    if system.startswith('linux') and machine.lower() in ('x86_64', 'amd64'):
+        return 'linux-x64'
+    raise ValueError('Build natively on Windows x64 or Linux x86_64 (Rust 1.90, Node and Python required).')
 
 
 def main():
@@ -44,53 +36,37 @@ def main():
     p.add_argument('--adb-dir', type=Path, help='optional pre-fetched platform-tools directory')
     a = p.parse_args()
     target = native_platform()
-    mac = target == 'macos-arm64'
-    if mac:
-        os.environ.setdefault('MACOSX_DEPLOYMENT_TARGET', '11.0')
+    linux = target == 'linux-x64'
     from backend.online_shrink import helper_files
     helper_files()  # reject missing/stale native input before freezing a backend
     before = sources()
-    npm = 'npm' if mac else 'npm.cmd'
+    npm = 'npm'
     if not a.skip_ui:
         run(npm,'ci','--no-audit','--no-fund','--registry=https://registry.npmjs.org',cwd=HERE/'ui')
         run(npm,'run','tauri','--','build','--no-bundle',cwd=HERE/'ui')
-    work_base = Path(os.environ.get('OPENWRT_TOOLS_WORK', str(HERE/'work')))
-    work = work_base/('installer-backend-macos' if mac else 'installer-backend')
+    work_base = Path(os.environ.get('IMMORTALWRT_TOOLS_WORK', str(HERE/'work')))
+    work = work_base/('installer-backend-linux' if linux else 'installer-backend')
     run(sys.executable,'-m','PyInstaller','--noconfirm','--clean','--noupx','--optimize','2','--onedir','--console',
-        '--name','openwrt-backend','--distpath',work/'dist','--workpath',work/'build','--specpath',work,
+        '--name','immortalwrt-backend','--distpath',work/'dist','--workpath',work/'build','--specpath',work,
         '--hidden-import','lz4.block','--hidden-import','xml.etree.ElementTree','--hidden-import','xml.parsers.expat',
         '--hidden-import','tarfile','--hidden-import','gzip','--hidden-import','zlib','--hidden-import','lzma',
-        '--hidden-import','bz2','--hidden-import','http.server','--hidden-import','decimal','--hidden-import','array',
-        '--hidden-import','backend.ota_runtime','--hidden-import','backend.release_index',
-        '--add-data', str(asset('engine.py'))+os.pathsep+'.',
-        '--add-data', str(asset('boot.py'))+os.pathsep+'.',
-        '--add-data', str(asset('rpc.py'))+os.pathsep+'.',
-        '--add-data', str(asset('proxy.sh'))+os.pathsep+'.',
-        '--add-data', str(asset('uploads.py'))+os.pathsep+'.',
-        '--add-data', str(asset('baseline.py'))+os.pathsep+'.',
-        '--add-data', str(asset('builder.py'))+os.pathsep+'.',
-        *generator_data_args(),
-        '--add-data', str(asset('unisoc-ota.js'))+os.pathsep+'.',
-        '--add-data', str(asset('errors.js'))+os.pathsep+'.',
-        '--add-data', str(asset('unisoc-ota.json'))+os.pathsep+'.',
-        '--add-data', str(HERE/'ota-native/lz4raw-aarch64.so')+os.pathsep+'.',
-        '--add-data', str(HERE/'ota-native/build.json')+os.pathsep+'.',
-        '--add-data', str(asset('storage-e5.sh'))+os.pathsep+'.',
+        '--hidden-import','bz2','--hidden-import','json','--hidden-import','http.server','--hidden-import','decimal',
+        '--hidden-import','array',
         '--add-data', str(asset('storage-mu300.sh'))+os.pathsep+'.',
         '--add-data', str(HERE/'device/f2fs-online-arm64')+os.pathsep+'.',
         '--add-data', str(HERE/'device/build.json')+os.pathsep+'online-helper',
-        '--collect-all','paramiko','--collect-all','dissect.extfs',HERE/'backend_entry.py')
-    artifact = HERE/('artifacts/macos-arm64' if mac else 'artifacts/windows')
+        '--collect-all','paramiko',HERE/'backend_entry.py')
+    artifact = HERE/('artifacts/linux-x64' if linux else 'artifacts/windows')
     artifact.mkdir(parents=True,exist_ok=True)
-    tools = artifact/('tools/macos' if mac else 'tools')
+    tools = artifact/('tools/linux' if linux else 'tools')
     tools.mkdir(parents=True,exist_ok=True)
-    names = ('adb','NOTICE.txt') if mac else ('adb.exe','AdbWinApi.dll','AdbWinUsbApi.dll','NOTICE.txt')
+    names = ('adb','NOTICE.txt') if linux else ('adb.exe','AdbWinApi.dll','AdbWinUsbApi.dll','NOTICE.txt')
     if a.adb_dir:
         for name in names:
             shutil.copy2(a.adb_dir/name, tools/('ADB-NOTICE.txt' if name=='NOTICE.txt' else name))
     else:
-        dependency = json.loads((HERE/('platform-tools-macos.json' if mac else 'platform-tools.json')).read_text(encoding='utf-8'))
-        cache = work_base/'installer-platform-tools'/('platform-tools-macos-pinned.zip' if mac else 'platform-tools-pinned.zip')
+        dependency = json.loads((HERE/('platform-tools-linux.json' if linux else 'platform-tools.json')).read_text(encoding='utf-8'))
+        cache = work_base/'installer-platform-tools'/('platform-tools-linux-pinned.zip' if linux else 'platform-tools-pinned.zip')
         cache.parent.mkdir(parents=True,exist_ok=True)
         if not cache.is_file() or digest(cache) != dependency['sha256']:
             urllib.request.urlretrieve(dependency['url'],cache)
@@ -99,37 +75,23 @@ def main():
         with zipfile.ZipFile(cache) as archive:
             for name in names:
                 (tools/('ADB-NOTICE.txt' if name=='NOTICE.txt' else name)).write_bytes(archive.read('platform-tools/'+name))
-    if mac:
+    if linux:
         (tools/'adb').chmod(0o755)
-        app = artifact/'OpenWrt-Installer.app'
-        executable = app/'Contents/MacOS/openwrt-installer'
-        executable.parent.mkdir(parents=True,exist_ok=True)
-        shutil.copy2(HERE/'ui/src-tauri/target/release/openwrt-installer',executable)
+        executable = artifact/'ImmortalWrt-Installer'
+        shutil.copy2(HERE/'ui/src-tauri/target/release/immortalwrt-installer',executable)
         executable.chmod(0o755)
-        (app/'Contents/Resources').mkdir(exist_ok=True)
-        shutil.copy2(HERE/'ui/src-tauri/icons/icon.icns',app/'Contents/Resources/icon.icns')
-        config = json.loads((HERE/'ui/src-tauri/tauri.conf.json').read_text(encoding='utf-8'))
-        info = {'CFBundleExecutable':'openwrt-installer','CFBundleIdentifier':config['identifier'],
-                'CFBundleName':'OpenWrt Installer','CFBundleDisplayName':'OpenWrt Installer',
-                'CFBundleIconFile':'icon.icns',
-                'CFBundlePackageType':'APPL','CFBundleShortVersionString':config['version'],'CFBundleVersion':config['version'],
-                'LSMinimumSystemVersion':'11.0','NSHighResolutionCapable':True,
-                'NSAppTransportSecurity':{'NSAllowsLocalNetworking':True}}
-        (app/'Contents/Info.plist').write_bytes(plistlib.dumps(info))
-        run('codesign','--force','--deep','--sign','-',app)
-        run('codesign','--verify','--deep','--strict',app)
-        architectures = subprocess.check_output(['lipo','-archs',str(executable)],text=True).strip()
-        if architectures != 'arm64': raise ValueError('Expected native Apple Silicon GUI: '+architectures)
     else:
-        shutil.copy2(HERE/'ui/src-tauri/target/release/openwrt-installer.exe',artifact/'OpenWrt-Installer.exe')
+        shutil.copy2(HERE/'ui/src-tauri/target/release/immortalwrt-installer.exe',artifact/'ImmortalWrt-Installer.exe')
     destination = tools/'backend'
     # Use a clean build directory so removed dependencies cannot survive a rebuild.
     if destination.exists():
         resolved = destination.resolve()
         if not resolved.is_relative_to(artifact.resolve()): raise ValueError('Invalid artifact target')
         shutil.rmtree(resolved)
-    shutil.copytree(work/'dist/openwrt-backend',destination)
-    subprocess.run([str(tools/('adb' if mac else 'adb.exe')),'version'],check=True,stdout=subprocess.DEVNULL)
+    shutil.copytree(work/'dist/immortalwrt-backend',destination)
+    if linux:
+        (destination/'immortalwrt-backend').chmod(0o755)
+    subprocess.run([str(tools/('adb' if linux else 'adb.exe')),'version'],check=True,stdout=subprocess.DEVNULL)
     if sources() != before:
         raise ValueError('Source changed during compilation; rebuild before packaging')
     files = {p.relative_to(artifact).as_posix():digest(p) for p in artifact.rglob('*') if p.is_file() and p != artifact/'build.json'}

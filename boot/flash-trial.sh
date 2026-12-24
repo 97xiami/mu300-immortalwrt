@@ -10,7 +10,7 @@ BC_B=$BASE.misc-slot-b-trial.bin
 A_HEX=$(python3 -c "import json,sys;print(json.load(open(sys.argv[1]))['misc_slot_a_hex'])" "$BASE.json")
 su_do() { adb shell "su -c '$1'" | tr -d '\r'; }
 
-[ "$(shasum -a 256 "$IMG" | cut -d' ' -f1)" = "$EXP" ] || { echo "local image hash mismatch" >&2; exit 1; }
+[ "$(sha256sum "$IMG" | cut -d' ' -f1)" = "$EXP" ] || { echo "local image hash mismatch" >&2; exit 1; }
 [ "$(su_do 'getprop ro.boot.slot_suffix')" = "_a" ] || { echo "device is not running slot a" >&2; exit 1; }
 live=$(su_do 'dd if=/dev/block/by-name/misc bs=1 skip=2048 count=32 2>/dev/null | od -An -tx1 -v' | tr -d ' \n')
 [ "$live" = "$A_HEX" ] || { echo "misc bootloader_control is not the expected slot-a state: $live" >&2; exit 1; }

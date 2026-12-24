@@ -1,30 +1,36 @@
-# OpenWrt Tools
+# ImmortalWrt Installer for ZTE F50 / MU300 (ImmortalWrt)
 
-E5 与 MU300 系列共用的安装和维护工具。一个界面支持 Windows、Apple Silicon macOS 与 Android 控制端；保留各系列独立的 NV、启动链和存储处理。
+仅支持 ZTE F50 / V50 / U30 Air（MU300 系列）设备在 Windows 或 Linux 电脑上的 ImmortalWrt 安装、更新、卸载与空间维护。固件以普通目录提供（`desktop/manifest.json` format 3，根目录包含内核启动镜像、ImmortalWrt rootfs、busybox 与桌面文件）；不再支持 E5、U30 Pro/F50 Pro、macOS、Android 控制端、Magisk 模块、TF 卡安装、OTA/差异包或 ZIP 打包发布。
 
-- 安装到 TF 卡、userdata 镜像或独立内置分区；支持在线保数据缩容、重置后续装及卸载归还空间。
-- 使用 USB/OTG ADB、无线 ADB 或 SSH；提供安装计划、进度、日志、恢复记录管理及备份导入导出。
-- Diff Studio 比较完整包或旧版本 JSON 摘要；生成保留用户插件、配置及数据的差异更新。
-- 系统补丁与电脑/Android 更新器共用更新引擎。
+- 安装到独立内置分区、重装已有内置分区，或用实验性 userdata 镜像启动 rootfs + 内核；支持在线保数据缩容（F2FS）与离线后备方案。
+- 从已安装的 ImmortalWrt 更新（SSH / 本机更新脚本），保留设置、容量与设备固件。
+- 卸载内置系统并归还空间；没有原安装记录时按设备当前 GPT、启动镜像与系统标记核验；支持保数据扩容和需明确确认的格式化方案。
+- 检查未分配 GPT 空间并扩容 Android userdata（ext4 / F2FS）。
+- 已安装系统的临时启动与启动镜像修复；诊断日志、恢复记录导入导出。
+- 使用 USB ADB、无线 ADB 或 SSH 与目标设备通信；目标设备需有可用 root。
 
-Android 手机控制另一台随身 WiFi，控制端无需 root；不会把目标设备当作本机刷写。无线 ADB 支持经典 TCP 端口，尚不包含 Android 配对码/TLS 协议。
+## 支持的电脑
 
-使用说明：[桌面工具指南](GUIDE.md) · [Android 指南](mobile/GUIDE.md) · [适配及子模块接入](docs/INTEGRATION.zh-CN.md)
+- Windows x64：使用安装包根目录的 `ImmortalWrt-Installer.exe`，无需另装 Python、Node 或 Rust。
+- Linux x86_64：使用安装包根目录的 `ImmortalWrt-Installer`（ELF），命令行入口 `launchers/*.sh` 会优先使用随包后端 `tools/linux/backend/immortalwrt-backend`。
+- 目标系统仅接受 `DISTRIB_ID='ImmortalWrt'`；设备内系统目录与启动选择标记为 `immortalwrt`。
+
+使用说明见 [GUIDE.md](GUIDE.md)，协议见 [PROTOCOL.md](PROTOCOL.md)。
 
 ## 源码构建
 
-Python 3.12+、Node 22、Rust 1.90；Android 另需 SDK/NDK、JDK21 和与内嵌 Python 3.13 对应的构建 Python。签名密钥仅使用仓库外的本机配置，不提交私钥或密码。
+Python 3.12+、Node 22、Rust 1.90。Linux 还需 GTK/WebKitGTK 构建依赖（Tauri 2）与 PyInstaller 所需工具。构建脚本按本机平台生成安装包运行目录，产物在 `artifacts/`，不提交到 Git。
 
 ```sh
-python -m pip install -r requirements-build.txt -r ota-requirements.txt
-python -m unittest discover -s tests -v
+python3 -m pip install -r requirements-build.txt
 npm --prefix ui ci
 npm --prefix ui run build
-python build.py
+python3 build.py
 ```
 
-build.py 在 Windows x64 或 Apple Silicon macOS 原生构建。Android 使用 build-android.py，其 SDK/JDK/Python/签名配置参数见 mobile/README.md；所有构建产物在 artifacts/，不提交到 Git。
+`build.py` 在 Windows x64 或 Linux x86_64 原生构建：
 
-完整本机流程和固定工作区规则见 [构建指导](docs/BUILD.zh-CN.md)。运行时资源随本仓库固定，不需要 E5 或 MU300 源码才能构建安装器。可选固件集成回归显式指定两边源码位置，缺失则跳过，不伪称通过。
+- `artifacts/windows`：`ImmortalWrt-Installer.exe`、`tools/adb.exe`、`tools/backend/immortalwrt-backend.exe` 与 `build.json`
+- `artifacts/linux-x64`：`ImmortalWrt-Installer`、`tools/linux/adb`、`tools/linux/backend/immortalwrt-backend` 与 `build.json`
 
-本仓库不包含 Linux 内核、rootfs、机型固件或用户 NV。两边固件仓库在 installer/ 通过 Git submodule 引用本仓库的固定提交。
+运行时使用 `runtime/storage-mu300.sh`；不需要 E5 或 MU300 固件源码即可构建安装器。固件目录按 `desktop/manifest.json`（format 3）校验：`payload` 中的 `boot-linux.img`、`mu300-immortalwrt.tar.gz`、`busybox`、`rootfs-critical.sha256`、`rootfs.requirements`，以及 `desktop` 中所有桌面文件与 `desktop/files/boot/repair/*`。

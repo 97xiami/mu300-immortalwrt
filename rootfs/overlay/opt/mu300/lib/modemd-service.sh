@@ -1,5 +1,5 @@
 #!/bin/sh
-# OpenWrt native modem service and model-specific channel layouts.
+# ImmortalWrt native modem service and model-specific channel layouts.
 modemd_require() {
     [ -x /opt/mu300/bin/mu300-atd-io ] && [ -r /opt/mu300/bin/mu300-modemd ] &&
         /usr/bin/ucode -e "import * as a from 'uloop'; import * as b from 'socket'; import * as c from 'ubus'; import * as d from 'mu300.registration'; import * as e from 'mu300.cellparse'; import * as f from 'uci'; import * as g from 'mu300.signal-queue';" || {

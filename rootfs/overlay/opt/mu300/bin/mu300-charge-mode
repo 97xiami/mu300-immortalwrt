@@ -24,7 +24,7 @@ touch "$R/run/mu300/charging-boot"
 # from its worker must not overwrite the battery colour or hardware breathing.
 "$BIN/mu300-led" boot off
 "$BIN/mu300-led" battery
-logger -t mu300-charge-mode 'charging only; hold power for 1.5 seconds to start OpenWrt'
+logger -t mu300-charge-mode 'charging only; hold power for 1.5 seconds to start ImmortalWrt'
 "$BIN/mu300-keys" -c -l 1500
 result=$?
 if [ "$result" != 3 ]; then

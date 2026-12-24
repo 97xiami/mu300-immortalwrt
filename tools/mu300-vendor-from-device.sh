@@ -2,8 +2,9 @@
 # Add this device's proprietary modem/WCN runtime to a generic rootfs.
 set -eu
 R=${1:?rootfs destination required}
-OS=${2:-openwrt}
-case $OS in openwrt) F=$R/lib/firmware ;; ubuntu) F=$R/usr/lib/firmware ;; *) exit 2 ;; esac
+OS=${2:-immortalwrt}
+[ "$OS" = immortalwrt ] || { echo "unsupported system: $OS (ImmortalWrt only)" >&2; exit 2; }
+F=$R/lib/firmware
 mkdir -p "$F"
 for f in wcnmodem.bin gnssmodem.bin wifi_board_config.ini wifi_board_config_ab.ini \
          bt_configure_pskey.ini bt_configure_rf.ini; do

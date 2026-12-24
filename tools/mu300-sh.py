@@ -9,7 +9,7 @@ def main():
     if args[:1] == ['--timeout']:
         timeout = float(args[1]); args = args[2:]
     cmd = ' '.join(args)
-    fd = os.open(sorted(glob.glob('/dev/cu.usbmodem*'))[-1], os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK)
+    fd = os.open(sorted(glob.glob('/dev/ttyACM*'))[-1], os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK)
     tty.setraw(fd)
     tag = 'MU300_%d' % int(time.time() * 1000)
     os.write(fd, ("stty -echo 2>/dev/null; { %s ; } 2>&1; echo %s_END\r" % (cmd, tag)).encode())

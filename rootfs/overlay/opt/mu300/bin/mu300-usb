@@ -1,5 +1,5 @@
 #!/bin/sh
-# The USB-C port's role (U30 Air; Ubuntu and OpenWrt, mainline kernels):
+# The USB-C port's role (U30 Air; Ubuntu and ImmortalWrt, mainline kernels):
 #   mu300-usb             show it
 #   mu300-usb auto        follow the Type-C negotiated data role.
 #   mu300-usb host        force data host (USB network to a computer disappears).

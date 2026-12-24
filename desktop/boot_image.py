@@ -1,4 +1,4 @@
-"""Append a desktop segment to a MU300 boot without changing its kernel or Magisk input."""
+"""Append a desktop segment to a MU300 boot without changing its kernel or firmware payload."""
 import hashlib
 import importlib.util
 from pathlib import Path

@@ -5,7 +5,7 @@
 #
 # 它**一个 AT 命令都不发**：mu300-at 的锁是全局的（$DIR/lock），开机时任何 AT 轮询都会把拨号
 # 自己的命令挤到后面（第一版探针就是这样凭空造出 43 s 的假延迟，见 docs/FINDINGS.md §43）。
-# OpenWrt 由 /etc/rc.local 拉起，Ubuntu 由 mu300-boot-milestones.service 拉起，只活到 DNS 通为止。
+# ImmortalWrt 由 /etc/rc.local 拉起，Ubuntu 由 mu300-boot-milestones.service 拉起，只活到 DNS 通为止。
 f=/etc/mu300/boot-timeline.txt
 mark() { printf 't=%-9s %s\n' "$(cut -d' ' -f1 /proc/uptime)" "$*" >>"$f" 2>/dev/null; }
 i=0

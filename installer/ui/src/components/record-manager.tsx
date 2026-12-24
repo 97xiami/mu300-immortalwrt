@@ -16,14 +16,14 @@ export function RecordManager({language,busy,run,onHome,onResume,onDeleted}:{lan
  async function reload(){setItems(await request<Entry[]>('records'));setLoaded(true);}
  useEffect(()=>{void run(reload);},[]);
  const statuses:Record<string,string>=en?{ready:'Ready',running:'Running',waiting_user:'Waiting for confirmation',waiting_device:'Waiting for device',failed:'Failed',cancelled:'Paused',completed:'Completed'}:{ready:'待开始',running:'进行中',waiting_user:'等待确认',waiting_device:'等待设备',failed:'失败',cancelled:'已暂停',completed:'已完成'};
- const methods:Record<string,string>=en?{tf:'TF card',part:'Internal partition',reinstall:'Reinstall',image:'Userdata image',boot:'One-time boot',update:'Update',uninstall:'Uninstall'}:{tf:'TF 卡',part:'内置分区',reinstall:'重装',image:'userdata 镜像',boot:'临时启动',update:'更新',uninstall:'卸载'};
+ const methods:Record<string,string>=en?{part:'Internal partition',reinstall:'Reinstall',image:'Userdata image',boot:'One-time boot',update:'Update',uninstall:'Uninstall'}:{part:'内置分区',reinstall:'重装',image:'userdata 镜像',boot:'临时启动',update:'更新',uninstall:'卸载'};
  const shown=items.filter(({record:r})=>[r.id,r.device.model,r.package.profile,r.package.release_version].join(' ').toLowerCase().includes(query.toLowerCase()));
  async function importRecord(){await run(async()=>{
   const path=await native('pick_recovery');if(!path)return false;
   await request('import',{path});await reload();return true;
  },tr('安装记录已导入','Installation record imported'));}
  async function exportRecord(entry:Entry){await run(async()=>{
-  const r=entry.record,path=await native('save_backup',{suggested_name:`OpenWrt-record-${r.device.model||r.package.profile}-${r.id.slice(0,8)}.zip`});
+  const r=entry.record,path=await native('save_backup',{suggested_name:`ImmortalWrt-record-${r.device.model||r.package.profile}-${r.id.slice(0,8)}.zip`});
   if(!path)return false;
   await request('export',{transaction:r.id,path});return true;
  },tr('安装记录与备份已导出','Installation record and backups exported'));}
@@ -34,7 +34,7 @@ export function RecordManager({language,busy,run,onHome,onResume,onDeleted}:{lan
  }
  return <div className="record-manager">
   <h1 tabIndex={-1}>{tr('安装记录管理','Installation records')}</h1>
-  <p className="intro">{tr('管理这台手机保存的安装记录与恢复备份，不会修改目标设备。','Manage installation records and recovery backups stored on this phone. These actions do not change the target device.')}</p>
+  <p className="intro">{tr('管理本机保存的安装记录与恢复备份，不会修改目标设备。','Manage installation records and recovery backups stored on this computer. These actions do not change the target device.')}</p>
   <div className="record-manager-toolbar"><Button variant="outline" disabled={busy} onClick={()=>void importRecord()}><Upload size={17}/>{tr('导入恢复备份','Import recovery backup')}</Button><Button variant="ghost" disabled={busy} onClick={()=>void run(reload)}><RefreshCw size={17}/>{tr('刷新','Refresh')}</Button></div>
   <div className="record-manager-summary"><Archive size={19}/><span>{items.length} {tr('条记录','records')} · {bytes(items.reduce((n,x)=>n+x.bytes,0))}</span>{busy&&<LoaderCircle className="spin" size={17}/>}</div>
   <label className="record-manager-search"><span className="sr-only">{tr('搜索安装记录','Search installation records')}</span><input value={query} disabled={busy} onChange={e=>setQuery(e.target.value)} placeholder={tr('搜索机型、版本或记录编号','Search model, release or record ID')}/></label>

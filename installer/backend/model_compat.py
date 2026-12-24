@@ -1,31 +1,17 @@
-"""Explicit model exceptions, bound to one package/device/operation."""
+"""Explicit model exceptions, bound to one package/device/operation.
+
+Supported device profiles are F50/MU300 (`f50`), V50 (`v50`) and U30 Air
+(`u30air`).
+"""
 import hashlib
 import json
 import re
 import secrets
 import time
 
-BOARDS = {'k1': 'ums9157_2h10', 'yuanhang41s': 'P720S11',
-          'lym10k': 'RY5G', 'changxing60': 'P720S20', 'y60': 'CP23NV3'}
-
-
-def android_warning(profile, model, board):
-    expected_board = BOARDS.get(profile['profile'])
-    if model in profile['android_models'] and (not expected_board or board == expected_board):
-        return None
-    return {'expected_profile': profile['profile'],
-            'expected_models': profile['android_models'], 'expected_board': expected_board,
-            'actual_model': model, 'actual_board': board}
-
-
-def runtime_warning(expected, actual):
-    if expected == actual:
-        return None
-    return {'expected_profile': expected, 'expected_models': [expected],
-            'expected_board': None, 'actual_model': actual, 'actual_board': None}
-
-
 MU300_MODELS = ('MU300','F50','V50','U30 Air','M3 (MU5352)')
+PROFILES = ('f50','v50','u30air')
+MODEL_LABELS = {'f50':'F50 / MU300','v50':'MU3351 / V50','u30air':'MU5352 / U30 Air'}
 
 
 def mu300_android(model, board, platform='', expected='mu300-family'):
@@ -33,11 +19,7 @@ def mu300_android(model, board, platform='', expected='mu300-family'):
     profile = 'mu300-family'
     expected_board = None
     matched = False
-    if 'MU3356' in names or any(re.fullmatch(r'F50[ _-]?PRO', n) for n in names):
-        profile, matched = 'f50pro', platform.strip() == 'ums9632'
-    elif any(n in ('MU5358','MU5358D','MU5358E') for n in names) or any(re.fullmatch(r'U30[ _-]?PRO', n) for n in names):
-        profile, matched = 'u30pro', platform.strip() == 'ums9632'
-    elif 'MU3351' in names or 'V50' in names:
+    if 'MU3351' in names or 'V50' in names:
         profile = 'v50'
         expected_board = 'MU3351 / ums9620'
         matched = 'MU3351' in names and 'V50' in names and platform.strip() == 'ums9620'
@@ -50,19 +32,20 @@ def mu300_android(model, board, platform='', expected='mu300-family'):
         profile, matched = 'u30air', True
     elif re.search(r'MU300|F50', model+'\n'+board, re.I):
         profile, matched = 'f50', True
-    native = ('u30pro','f50pro')
-    matched = matched and (profile == expected if expected in native else profile not in native)
+    matched = matched and (profile == expected if expected in PROFILES else profile in PROFILES)
     warning = None if matched else {
-        'expected_profile':expected,'expected_models':['MU3356 / F50 Pro'] if expected == 'f50pro' else ['MU5358 / U30 Pro'] if expected == 'u30pro' else list(MU300_MODELS),
+        'expected_profile':expected,
+        'expected_models':[MODEL_LABELS[expected]] if expected in PROFILES else list(MU300_MODELS),
         'expected_board':expected_board,'actual_model':model,'actual_board':board,
         'actual_platform':platform}
     return profile, warning
 
 
 def mu300_runtime(actual, expected='mu300-family'):
-    if actual == expected and expected in ('u30pro','f50pro') or expected not in ('u30pro','f50pro') and actual in ('f50','v50','u30air'):
+    if (actual in PROFILES and expected not in PROFILES) or (expected in PROFILES and actual == expected):
         return None
-    return {'expected_profile':expected,'expected_models':['F50 Pro'] if expected == 'f50pro' else ['U30 Pro'] if expected == 'u30pro' else list(MU300_MODELS),
+    return {'expected_profile':expected,
+            'expected_models':[MODEL_LABELS[expected]] if expected in PROFILES else list(MU300_MODELS),
             'expected_board':None,'actual_model':actual.upper(),'actual_board':None}
 
 

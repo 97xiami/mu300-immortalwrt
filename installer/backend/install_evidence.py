@@ -26,7 +26,7 @@ class Ext4Evidence:
         self.cache = {}
         self.super = sb = self.raw(1024, 1024)
         if sb[56:58] != b'\x53\xef':
-            raise ValueError('OpenWrt partition is not ext4')
+            raise ValueError('ImmortalWrt partition is not ext4')
         log = struct.unpack_from('<I', sb, 24)[0]
         incompat = struct.unpack_from('<I', sb, 96)[0]
         state = struct.unpack_from('<H', sb, 58)[0]
@@ -34,9 +34,9 @@ class Ext4Evidence:
         if log > 2 or incompat & ~(0x2 | 4 | 0x40 | 0x80 | 0x200 | 0x2000):
             raise ValueError('Unsupported ext4 layout / ext4 布局不受支持: incompat=0x%x, block_shift=%d' % (incompat, log))
         if state != 1:
-            raise ValueError('OpenWrt ext4 reports filesystem errors; journal-only recovery is insufficient / OpenWrt ext4 记录了文件系统错误，不能只靠日志回放修复')
+            raise ValueError('ImmortalWrt ext4 reports filesystem errors; journal-only recovery is insufficient / ImmortalWrt ext4 记录了文件系统错误，不能只靠日志回放修复')
         if self.needs_recovery and not pending_journal:
-            raise ValueError('OpenWrt ext4 journal needs recovery / OpenWrt ext4 日志需要回放')
+            raise ValueError('ImmortalWrt ext4 journal needs recovery / ImmortalWrt ext4 日志需要回放')
         if self.needs_recovery and (not struct.unpack_from('<I',sb,92)[0] & 4 or
                 not struct.unpack_from('<I',sb,224)[0]):
             raise ValueError('Missing internal ext4 journal / 缺少 ext4 内部日志')
@@ -52,12 +52,12 @@ class Ext4Evidence:
                 not self.per_group or not 128 <= self.inode_size <= self.block_size or
                 self.inode_size & (self.inode_size-1) or self.desc_size not in (32,64) or
                 sb[104:120] == bytes(16)):
-            raise ValueError('Invalid OpenWrt filesystem geometry or identity')
+            raise ValueError('Invalid ImmortalWrt filesystem geometry or identity')
         self.filesystem_limit = self.blocks*self.block_size
 
     def raw(self, offset, size):
         if offset < 0 or size <= 0 or offset+size > getattr(self,'filesystem_limit',self.capacity):
-            raise ValueError('Filesystem read exceeds the OpenWrt partition')
+            raise ValueError('Filesystem read exceeds the ImmortalWrt partition')
         key = (offset,size)
         if key not in self.cache:
             self.remaining -= size
@@ -65,18 +65,18 @@ class Ext4Evidence:
                 raise ValueError('Installation evidence exceeds the metadata read limit')
             data = self.read(offset,size)
             if len(data) != size:
-                raise ValueError('Incomplete OpenWrt metadata read')
+                raise ValueError('Incomplete ImmortalWrt metadata read')
             self.cache[key] = data
         return self.cache[key]
 
     def block(self, number):
         if not 0 < number < self.blocks:
-            raise ValueError('Invalid OpenWrt metadata block')
+            raise ValueError('Invalid ImmortalWrt metadata block')
         return self.raw(number*self.block_size,self.block_size)
 
     def inode(self, number):
         if not 1 <= number <= self.inodes:
-            raise ValueError('Invalid OpenWrt inode')
+            raise ValueError('Invalid ImmortalWrt inode')
         group, index = divmod(number-1,self.per_group)
         offset = (2 if self.block_size == 1024 else 1)*self.block_size+group*self.desc_size
         desc = self.raw(offset,self.desc_size)
@@ -84,7 +84,7 @@ class Ext4Evidence:
         if self.desc_size == 64:
             table |= struct.unpack_from('<I',desc,40)[0] << 32
         if not 0 < table < self.blocks:
-            raise ValueError('Invalid OpenWrt inode table')
+            raise ValueError('Invalid ImmortalWrt inode table')
         return self.raw(table*self.block_size+index*self.inode_size,self.inode_size)
 
     def contents(self, inode, kind, limit):
@@ -98,7 +98,7 @@ class Ext4Evidence:
         pointers = {}
         flags = struct.unpack_from('<I',inode,32)[0]
         if flags & (0x4 | 0x800 | 0x100000 | 0x10000000):
-            raise ValueError('Unsupported OpenWrt evidence inode flags')
+            raise ValueError('Unsupported ImmortalWrt evidence inode flags')
         if not flags & 0x80000:  # old files may use direct block pointers
             if count > 12:
                 raise ValueError('Unsupported indirect evidence file')
@@ -109,26 +109,26 @@ class Ext4Evidence:
                 magic, used, maximum, depth = struct.unpack_from('<HHHH',raw,0)
                 if (magic != 0xf30a or not 0 < used <= maximum <= (len(raw)-12)//12 or
                         depth > 4 or expected is not None and depth != expected):
-                    raise ValueError('Invalid OpenWrt extent tree')
+                    raise ValueError('Invalid ImmortalWrt extent tree')
                 for at in range(12,12+used*12,12):
                     logical, = struct.unpack_from('<I',raw,at)
                     if depth:
                         low, high = struct.unpack_from('<IH',raw,at+4)
                         block = low | high << 32
                         if block in visited:
-                            raise ValueError('Repeated OpenWrt extent node')
+                            raise ValueError('Repeated ImmortalWrt extent node')
                         visited.add(block)
                         extents(self.block(block),depth-1)
                     else:
                         length, high, low = struct.unpack_from('<HHI',raw,at+4)
                         if not 0 < length <= 32768:
-                            raise ValueError('Unwritten OpenWrt evidence extent')
+                            raise ValueError('Unwritten ImmortalWrt evidence extent')
                         physical = low | high << 32
                         if physical <= 0 or physical+length > self.blocks:
-                            raise ValueError('OpenWrt extent exceeds the filesystem')
+                            raise ValueError('ImmortalWrt extent exceeds the filesystem')
                         for n in range(logical,min(logical+length,count)):
                             if n in pointers:
-                                raise ValueError('Overlapping OpenWrt extents')
+                                raise ValueError('Overlapping ImmortalWrt extents')
                             pointers[n] = physical+n-logical
             extents(inode[40:100])
         if set(pointers) != set(range(count)):
@@ -141,15 +141,15 @@ class Ext4Evidence:
         at = 0
         while at < len(content):
             if len(content)-at < 8:
-                raise ValueError('Truncated OpenWrt directory')
+                raise ValueError('Truncated ImmortalWrt directory')
             number, length, namelen = struct.unpack_from('<IHB',content,at)
             if (length < 8 or length % 4 or length > self.block_size-at%self.block_size or
                     at+length > len(content) or namelen > length-8):
-                raise ValueError('Invalid OpenWrt directory entry')
+                raise ValueError('Invalid ImmortalWrt directory entry')
             name = content[at+8:at+8+namelen].decode('utf-8', 'surrogateescape')
             if number:
                 if name in found:
-                    raise ValueError('Ambiguous OpenWrt directory entry')
+                    raise ValueError('Ambiguous ImmortalWrt directory entry')
                 found[name] = number
             at += length
         return found
@@ -173,6 +173,8 @@ class Ext4Evidence:
 def inspect_installation(adapter, device, root, *, boot_backup=None, recovery_store=None):
     """Return fresh, device-bound evidence. Caller has already validated both GPTs."""
     try:
+        if adapter.kind != 'mu300':
+            raise ValueError('Only MU300 installations are supported / 仅支持 MU300 系统')
         adb = adapter.adb
         storage = device['storage']; disk = storage_io.disk_node(storage['NODE'])
         from . import mu300_region
@@ -185,7 +187,7 @@ def inspect_installation(adapter, device, root, *, boot_backup=None, recovery_st
             mu300_region.geometry(adapter.read_gpt(storage),root['start'],capacity//512)
         if (storage.get('ROOT') != node or
                 storage.get('ROOT_START') != root['start'] or storage.get('ROOT_SIZE')*512 != capacity):
-            raise ValueError('Kernel OpenWrt node differs from verified GPT; reboot Android / 内核分区节点与 GPT 不符，请重启 Android')
+            raise ValueError('Kernel ImmortalWrt node differs from verified GPT; reboot Android / 内核分区节点与 GPT 不符，请重启 Android')
         # Android must not have the target mounted or mapped. Only metadata in
         # this partition is read; neither userdata nor an unlisted gap is scanned.
         idle = adb.shell(mu300_region.idle_script(disk) if region else 'set -e; n='+node+'; h=$(ls -A /sys/class/block/$n/holders); '
@@ -193,7 +195,7 @@ def inspect_installation(adapter, device, root, *, boot_backup=None, recovery_st
                          'm=$(awk -v n="$d" \'$3==n {print "BUSY"}\' /proc/self/mountinfo); '
                          'if [ -z "$h$m" ]; then echo IDLE; else echo BUSY; fi',root=True)
         if idle.strip() != 'IDLE':
-            raise ValueError('OpenWrt partition is mounted or mapped / OpenWrt 分区仍被挂载或映射，请先释放占用')
+            raise ValueError('ImmortalWrt partition is mounted or mapped / ImmortalWrt 分区仍被挂载或映射，请先释放占用')
         slot = device['slot'].removeprefix('_'); other = 'b' if slot == 'a' else 'a'
         read_boot = adb.read
         if boot_backup is None:
@@ -209,16 +211,14 @@ def inspect_installation(adapter, device, root, *, boot_backup=None, recovery_st
                     raise ValueError('Unsupported backup metadata read')
                 bs, skip, count = int(match[1]),int(match[2] or 0),int(match[3])
                 return boot_backup[bs*skip:bs*(skip+count)]
-        native = adapter.kind == 'mu300' and getattr(adapter,'package',{}).get('profile') in ('u30pro','f50pro') and not region
-        boot = inspect_linux_boot(read_boot,boot_size,adapter.kind,other,allow_uninstall=native)
-        maintenance = boot.get('maintenance',False)
+        boot = inspect_linux_boot(read_boot,boot_size,adapter.kind,other)
         start = 4096+((boot['kernel_bytes']+4095)&~4095)
         size = boot['ramdisk_bytes']; count = (size+4095)//4096
         ram = read_boot(f'dd if=/dev/block/by-name/boot_{other} bs=4096 skip={start//4096} count={count} 2>/dev/null')
         if len(ram) != count*4096:
             raise ValueError('Incomplete installed ramdisk')
         files = {}
-        wanted = {'init','etc/mu300-android-slot','etc/mu300-desktop-root-mode','etc/mu300-desktop-identity','etc/mu300-desktop-prepare'}
+        wanted = {'init','etc/mu300-desktop-root-mode','etc/mu300-desktop-identity','etc/mu300-desktop-prepare'}
         for archive in archives(ram[:size]):
             for name, content, mode in entries(archive):
                 if name in wanted:
@@ -226,21 +226,7 @@ def inspect_installation(adapter, device, root, *, boot_backup=None, recovery_st
                         raise ValueError('Unsupported installed boot evidence')
                     files[name] = content
         upstream = False
-        if maintenance:
-            # A new removal backs up today's state. The old maintenance image
-            # identifies only the inactive boot; ownership comes from the live
-            # GPT, idle ext4 and completed-system markers below, not old records.
-            if (b'# U30PRO-MU300 storage bootstrap' not in files.get('init',b'') or
-                    b'exec /bin/busybox sh /openwrt-uninstall/worker.sh' not in files.get('init',b'') or
-                    files.get('etc/mu300-android-slot',b'').strip() != slot.encode()):
-                raise ValueError('Unrecognized native maintenance boot / 无法识别本机维护启动镜像')
-            paths = {'openwrt/etc/mu300/desktop-mode':b'part', '.mu300/boot-os':None,
-                     'openwrt/etc/openwrt_release':None, 'openwrt/etc/mu300/platform':b'u30pro'}
-        elif adapter.kind == 'e5':
-            if b'/etc/e5/part-root' not in files.get('init',b''):
-                raise ValueError('Installed E5 boot does not recognize internal partitions / 已安装的 E5 启动镜像不支持内置分区')
-            paths = {'etc/e5/part-root':None,'etc/openwrt_release':None}
-        elif b'is_mu300root()' in files.get('init',b'') and b'find_root_offset()' in files.get('init',b''):
+        if b'is_mu300root()' in files.get('init',b'') and b'find_root_offset()' in files.get('init',b''):
             upstream = True
             paths = {'.mu300/boot-os': None}
         else:
@@ -250,13 +236,13 @@ def inspect_installation(adapter, device, root, *, boot_backup=None, recovery_st
                     'etc/mu300-desktop-prepare' in files or
                     b'/etc/mu300-desktop-storage.sh' not in files.get('init',b'')):
                 raise ValueError('Installed MU300 boot has no completed internal-partition route / 已安装的 MU300 启动镜像未确认完成内置分区安装')
-            paths = {'openwrt/etc/mu300/desktop-mode':b'part', '.mu300/boot-os':None,'openwrt/etc/openwrt_release':None}
+            paths = {'immortalwrt/etc/mu300/desktop-mode':b'part', '.mu300/boot-os':None,'immortalwrt/etc/openwrt_release':None}
         def read(offset,length):
             base = root['start']*512 if region else 0
             begin = (base+offset)//512; end = (base+offset+length+511)//512
             raw = adb.read(f'dd if=/dev/block/{node} bs=512 skip={begin} count={end-begin} 2>/dev/null')
             if len(raw) != (end-begin)*512:
-                raise ValueError('Incomplete OpenWrt partition read')
+                raise ValueError('Incomplete ImmortalWrt partition read')
             return raw[offset%512:offset%512+length]
         fs = Ext4Evidence(read,capacity,pending_journal=recovery_store is not None)
         if region and not upstream:
@@ -274,11 +260,9 @@ def inspect_installation(adapter, device, root, *, boot_backup=None, recovery_st
             value = fs.file(path).strip()
             if expected is not None and value != expected:
                 raise ValueError('Installed marker differs / 安装标记内容不符: '+path)
-            if path.endswith('openwrt_release') and not re.search(rb"(?m)^DISTRIB_ID=['\"]OpenWrt['\"]$",value):
-                raise ValueError('OpenWrt distribution identity is missing / 缺少 OpenWrt 系统身份信息')
-            if path.endswith('part-root') and value not in (('e5root /dev/'+disk).encode(),('e5root /dev/block/'+disk).encode()):
-                raise ValueError('E5 partition marker names a different disk / E5 安装标记指向另一块磁盘')
-            if path == '.mu300/boot-os' and value not in ((b'openwrt',b'openwrt-luci') if upstream else (b'android',b'openwrt')):
+            if path.endswith('openwrt_release') and not re.search(rb"(?m)^DISTRIB_ID=['\"]ImmortalWrt['\"]$",value):
+                raise ValueError('ImmortalWrt distribution identity is missing / 缺少 ImmortalWrt 系统身份信息')
+            if path == '.mu300/boot-os' and value not in ((b'immortalwrt',) if upstream else (b'android',b'immortalwrt')):
                 raise ValueError('MU300 boot selector is unsupported / MU300 启动选择标记不受支持')
             paths[path] = hashlib.sha256(value).hexdigest()
         if fs.needs_recovery:
@@ -295,11 +279,11 @@ def inspect_installation(adapter, device, root, *, boot_backup=None, recovery_st
                     raise ValueError('Partition geometry changed before journal recovery / 日志回放前分区边界发生变化')
                 current = read(1024,1024)
                 if current != fs.super:
-                    raise ValueError('OpenWrt metadata changed before journal recovery / 日志回放前 OpenWrt 元数据发生变化')
+                    raise ValueError('ImmortalWrt metadata changed before journal recovery / 日志回放前 ImmortalWrt 元数据发生变化')
                 notice = getattr(adapter,'notice',None)
                 if callable(notice):
                     notice({'code':'uninstall_journal_recovery'})
-                label = 'mu300root' if adapter.kind == 'mu300' else 'e5root'
+                label = 'mu300root'
                 script = ('set -eu; n='+node+'; '
                           '[ "$(readlink -f /dev/block/by-name/'+label+' 2>/dev/null || true)" = /dev/block/$n ]')
                 script += ('; [ -z "$(ls -A /sys/class/block/$n/holders)" ]; '
@@ -314,8 +298,8 @@ def inspect_installation(adapter, device, root, *, boot_backup=None, recovery_st
                 try:
                     adb.shell(script,root=True,timeout=120)
                 except (ConnectionError,OSError,TimeoutError) as error:
-                    raise RecoveryRequired('OpenWrt journal recovery did not complete; no partition layout was changed / '
-                                           'OpenWrt 日志回放未完成，分区布局未修改: '+str(error)) from error
+                    raise RecoveryRequired('ImmortalWrt journal recovery did not complete; no partition layout was changed / '
+                                           'ImmortalWrt 日志回放未完成，分区布局未修改: '+str(error)) from error
                 after = read(1024,1024)
                 if after[104:120] != fs.super[104:120]:
                     raise ValueError('Filesystem identity changed during journal recovery / 日志回放期间文件系统身份变化')
@@ -323,12 +307,11 @@ def inspect_installation(adapter, device, root, *, boot_backup=None, recovery_st
         proof = {'version':1,'boot_header_sha256':boot['header_sha256'],
                 'ramdisk_sha256':hashlib.sha256(ram[:size]).hexdigest(),
                 'superblock_sha256':hashlib.sha256(fs.super).hexdigest(),'markers':paths}
-        if maintenance:proof['maintenance'] = True
         if upstream:
             proof.update(upstream_os=os)
         if region:
             proof['region_header_sha256'] = hashlib.sha256(read(0,4096)).hexdigest()
         return proof
     except (ValueError,KeyError,TypeError,struct.error) as error:
-        raise RecoveryRequired('Cannot verify the OpenWrt installation on this device / '
-                               '无法核实设备上的 OpenWrt 安装；分区布局未修改: '+str(error)) from error
+        raise RecoveryRequired('Cannot verify the ImmortalWrt installation on this device / '
+                               '无法核实设备上的 ImmortalWrt 安装；分区布局未修改: '+str(error)) from error

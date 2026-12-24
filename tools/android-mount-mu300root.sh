@@ -2,10 +2,10 @@
 # Attach the mu300root ext4 (free eMMC region) on Android via a bounded loop device and mount it.
 # usage: android-mount-mu300root.sh <mountpoint>   |   android-mount-mu300root.sh -u <mountpoint>
 set -e
-# region of the free eMMC space after the last GPT partition (install.sh passes the values it computed)
+# region of the free eMMC space after the last GPT partition (the caller passes the values it computed)
 OFF=${MU300_OFF:-27762098176}
 # Android's shell does 32-bit arithmetic: byte offsets of this region overflow there, so the size is never
-# computed here. Callers that know it pass MU300_SIZE (install.sh, tools/reset-password.sh); without it the loop
+# computed here. Callers that know it pass MU300_SIZE (tools/reset-password.sh); without it the loop
 # simply spans to the end of the disk, which mounts any size of filesystem.
 SIZE=${MU300_SIZE:-}
 

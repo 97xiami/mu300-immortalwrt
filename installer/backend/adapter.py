@@ -1,31 +1,25 @@
 """Repository adapters call existing installation code, never frontend shell."""
 from contextlib import contextmanager, redirect_stdout, redirect_stderr
-import gzip
 import hashlib
 import importlib.util
-import io
 import json
 from pathlib import Path
 import re
 import secrets
 import shlex
-import struct
-import sys
-import time
 from types import SimpleNamespace
 
-from . import gpt, storage as storage_io, host
-from .state import Pending, RecoveryRequired, NVConfirmationRequired, atomic_json, sha
+from . import gpt, storage as storage_io
+from .state import Pending, RecoveryRequired, atomic_json, sha
 from .transport import Adb, push_chunks
-from .boot_image import boot_installed_e5, boot_installed_mu300
+from .boot_image import boot_installed_mu300
 from . import boot_recovery
 from .mu300_update import update_mu300
 from .diagnostics import DebugStream, traced
-from .model_compat import android_warning, runtime_warning, mu300_android, mu300_runtime, require_approval
+from .model_compat import mu300_android, mu300_runtime, require_approval
 
 
 def load(path, name):
-    # /var and /private/var may name the same package on macOS.
     path = Path(path).resolve()
     spec = importlib.util.spec_from_file_location(name, path)
     module = importlib.util.module_from_spec(spec)
@@ -45,13 +39,13 @@ def debug_output(context):
 
 def args_for(record, directory):
     choices = record['choices']
-    selected_gib = record['plan']['openwrt_bytes'] / (1 << 30) if choices['method'] in ('part','image') else choices.get('size_gib',4)
+    selected_gib = record['plan']['immortalwrt_bytes'] / (1 << 30) if choices['method'] in ('part','image') else choices.get('size_gib',4)
     return SimpleNamespace(y=True, apn='', ssid=None, wifi_key=record.get('secrets', {}).get('wifi_key', ''), grow_fs=choices.get('grow', True),
                            part_size=str(selected_gib), image_size=str(selected_gib),
                            size=str(selected_gib), format_userdata=record['plan'].get('wipe', False),
-                           tf=choices['method'] == 'tf', data=choices['method'] == 'image',
+                           tf=False, data=choices['method'] == 'image',
                            part=choices['method'] == 'part', reinstall_part=choices['method'] == 'reinstall',
-                           boot_openwrt=choices['method'] == 'boot', resume=False, resume_part=None,
+                           boot_immortalwrt=choices['method'] == 'boot', resume=False, resume_part=None,
                            transaction=None, backup_dir=str(directory / 'legacy-backups'), probe=False,
                            serial=record['device']['serial'], adb=None, host=choices.get('host'))
 
@@ -68,97 +62,50 @@ def installation_committed(record):
     done = {name for name, value in record['effects'].items() if value['state'] == 'done'}
     if method == 'update':
         return 'update-commit' in done
-    if record['package']['adapter'] == 'e5':
-        return method in ('tf', 'part', 'image', 'boot') and 'misc-trial' in done
-    return record['package']['adapter'] == 'mu300' and (
-            method == 'boot' and 'misc-trial' in done or method == 'tf' and 'root-tf-write' in done or
+    if record['package']['adapter'] != 'mu300':
+        raise ValueError('Only MU300 installation records are supported / 仅支持 MU300 安装记录')
+    return (
+            method == 'boot' and 'misc-trial' in done or
             method in ('part', 'reinstall', 'image') and any(name.startswith('boot-and-misc-') for name in done))
 
 
 class Adapter:
     def __init__(self, package, context=None):
+        if package.get('adapter') != 'mu300':
+            raise ValueError('Only MU300 packages are supported; E5 packages were removed / 仅支持 MU300 安装包，已移除 E5 支持')
         self.package = package
         self.root = Path(package['path'])
-        self.kind = package['adapter']
+        self.kind = 'mu300'
         self.ctx = context
-        self.legacy = load(self.root / 'OpenWrt-Installer.py', '_installer_' + secrets.token_hex(4))
+        self.legacy = load(self.root / 'ImmortalWrt-Installer.py', '_installer_' + secrets.token_hex(4))
         self.legacy.GUI = self
         # Older package helpers may still implement a terminal confirmation.
         # Bind confirmation to the coordinator; never read its NDJSON stdin.
         self.legacy.confirm = self.confirm_legacy
         self.legacy.input = self.console_input_unavailable
-        if self.kind == 'e5':
-            self.legacy.B, self.legacy.F, self.legacy.SCRIPTS = str(self.root), str(self.root/'files'), str(self.root/'scripts')
-            from .package import e5_profile, hotspot_name
-            self.legacy.package_profile = lambda:e5_profile(self.root)
-            self.legacy.storage_api = lambda:vars(storage_io)
-            self.legacy.default_hotspot_name = lambda:hotspot_name(self.package['profile'])
-            # Old compatible package scripts must not retain their exact-hash
-            # gate when selecting the already installed system.
-            self.legacy.boot_openwrt = lambda args, repair=None:boot_installed_e5(vars(self.legacy), self.adb.read, repair=repair)
-        else:
-            self.legacy.package_root = lambda: self.root
-            self.legacy._storage = storage_io
-            self.legacy.android_profile = self.confirm_mu300_model
-            # Override older compatible packages too: no legacy binary codec
-            # or second full device backup may run behind the GUI coordinator.
-            self.legacy.Android.read = lambda android, command:self.read_legacy(android, command)
-            self.legacy.Android.backup = lambda android, path, storage:self.backup_legacy(android, path, storage)
+        self.legacy.package_root = lambda: self.root
+        self.legacy._storage = storage_io
+        self.legacy.android_profile = self.confirm_mu300_model
+        # Override older compatible packages too: no legacy binary codec
+        # or second full device backup may run behind the GUI coordinator.
+        self.legacy.Android.read = lambda android, command:self.read_legacy(android, command)
+        self.legacy.Android.backup = lambda android, path, storage:self.backup_legacy(android, path, storage)
         self.adb = None
         self.password = ''
         self.expected_ssh_key = None
         self.usb_prepared = set()
-        if host.current() is not None:
-            host.current().bind_legacy(self)
         if self.ctx:
-            if self.kind == 'e5':
-                original = self.legacy.adb
-                def observed(*args, **kwargs):
-                    return traced(self.ctx, 'legacy ADB '+shlex.join(map(str,args)),
-                                  lambda:original(*args, **kwargs), output=True)
-                self.legacy.adb = observed
-            else:
-                original = self.legacy.Android.call
-                def observed(android, *args, **kwargs):
-                    return traced(self.ctx, 'legacy ADB '+shlex.join(map(str,args)),
-                                  lambda:original(android, *args, **kwargs), output=False)
-                self.legacy.Android.call = observed
+            original = self.legacy.Android.call
+            def observed(android, *args, **kwargs):
+                return traced(self.ctx, 'legacy ADB '+shlex.join(map(str,args)),
+                              lambda:original(android, *args, **kwargs), output=False)
+            self.legacy.Android.call = observed
 
     def confirm_legacy(self, *_args, **_kwargs):
         if not self.ctx or self.legacy.GUI is not self:
             raise RecoveryRequired('GUI confirmation context is unavailable / 图形界面确认上下文不可用，已停止')
         self.ctx.boundary()
         return True
-
-    def confirm_nv_recovery(self, reason):
-        if not self.ctx: raise RecoveryRequired('NV recovery confirmation context unavailable')
-        if self.ctx.record['package']['adapter'] != 'e5':
-            raise RecoveryRequired('Working-NV recovery is an E5-only operation')
-        previous = self.ctx.record.get('nv_recovery', {})
-        if previous.get('state') == 'confirmed': return True
-        self.ctx.log(str(reason), level='warning', scope='nv-preservation')
-        labels = {
-            'nv_invalid_checksum': '工作 NV 校验失败 / Working NV checksum failed',
-            'nv_invalid_header': '工作 NV 格式检查失败 / Working NV format check failed',
-            'nv_origin_unavailable': 'NV 来源记录缺失或损坏 / NV origin record is missing or damaged',
-            'nv_snapshot_changed': '备份期间工作 NV 发生变化 / Working NV changed during backup',
-        }
-        explanation = next((label for code,label in labels.items() if code in str(reason)),
-            '现有工作 NV 无法完整保留 / Existing working NV could not be preserved')
-        self.ctx.record['nv_recovery'] = {
-            'state': 'awaiting', 'nonce': secrets.token_hex(16),
-            'reason': explanation}
-        self.ctx.stage('nv_recovery', 'waiting_user')
-        raise NVConfirmationRequired()
-
-    def confirm_device_model(self, profile, model, board):
-        warning = android_warning(profile, model, board)
-        if warning:
-            if not self.ctx:
-                raise ValueError('Review the model warning in the installation plan / 请先确认安装计划中的机型警告')
-            actual = dict(self.ctx.record['device'], model=model, board=board,
-                          model_mismatch=warning)
-            require_approval(self.ctx.record, actual)
 
     def confirm_mu300_model(self, text, platform=''):
         names = text.strip().splitlines()
@@ -176,7 +123,7 @@ class Adapter:
         if not self.ctx:
             raise ValueError('Review the model warning in the update plan / 请先确认更新计划中的机型警告')
         actual = dict(self.ctx.record['device'], profile=profile, model=profile.upper(),
-                      model_mismatch=(mu300_runtime(profile,self.package['profile']) if self.package['adapter']=='mu300' else runtime_warning(self.package['profile'], profile)))
+                      model_mismatch=mu300_runtime(profile,self.package['profile']))
         require_approval(self.ctx.record, actual)
 
     def console_input_unavailable(self, *_args, **_kwargs):
@@ -202,7 +149,7 @@ class Adapter:
             name += '-' + state.get('phase', state.get('state', 'unknown'))
         result = self.ctx.effect(name, operation, retry_safe=retry_safe)
         if name == 'update-commit':
-            self.stage('openwrt_boot','waiting_device',reboot_manually=False,
+            self.stage('immortalwrt_boot','waiting_device',reboot_manually=False,
                        host=self.ctx.record['choices'].get('host'))
         return result
 
@@ -213,7 +160,7 @@ class Adapter:
     def validate_plan(self, target, wipe=False, capacity=None, gap_start=None):
         plan = self.ctx.record['plan']
         if (target != plan['target'] or bool(wipe) != bool(plan['wipe']) or
-                capacity is not None and capacity != plan['openwrt_bytes'] or
+                capacity is not None and capacity != plan['immortalwrt_bytes'] or
                 gap_start is not None and gap_start != plan.get('gap_start')):
             raise ValueError('Actual installation path differs from the confirmed plan; nothing further written / 实际安装路径与已确认计划不一致，已停止后续写入')
 
@@ -272,7 +219,7 @@ class Adapter:
 
     def reboot(self):
         # Persist expected loss of transport BEFORE sending reboot.
-        self.stage('android_boot' if self.ctx.record['plan'].get('two_stage') else 'openwrt_boot',
+        self.stage('android_boot' if self.ctx.record['plan'].get('two_stage') else 'immortalwrt_boot',
                    'waiting_device', reboot_manually=False)
 
     def push(self, call, shell, local, remote):
@@ -300,16 +247,9 @@ class Adapter:
         self.adb = Adb(self.root, serial)
         self.adb.context = self.ctx
         self.adb.notice = getattr(self, 'notice', None)
-        if self.kind == 'e5':
-            self.legacy.ADB = self.adb.exe
-            self.legacy.SERIAL = serial
-            self.legacy.SU = None
-            self.legacy.ANDROID_BUSYBOX = None
-            self.legacy.ANDROID_SLOT = self.legacy.LINUX_SLOT = None
-            self.legacy.find_adb = lambda: None
 
     def probe(self, serial, method='part', *, gpt_scan=True):
-        if method not in ('tf', 'part', 'reinstall', 'image', 'boot', 'uninstall', 'expand'):
+        if method not in ('part', 'reinstall', 'image', 'boot', 'uninstall', 'expand'):
             raise ValueError('Unsupported Android installation method / 不支持的 Android 安装方式')
         self.bind(serial)
         devices = self.adb.devices()
@@ -333,50 +273,26 @@ class Adapter:
         device.update(root=status == 'ready', readiness=status)
         if status != 'ready':
             return device
-        if self.kind == 'e5':
-            self.legacy.SU = self.adb.su
-            profile = self.legacy.package_profile()
-            warning = android_warning(profile, device['model'], device['board'])
-            if warning:
-                device['model_mismatch'] = warning
-            device['profile'] = profile['profile']
-            if device['slot'] not in ('_a', '_b'):
-                raise ValueError('Android slot unavailable / 无法识别 Android 槽位')
-            self.legacy.ANDROID_SLOT = device['slot'][1:]
-            self.legacy.LINUX_SLOT = 'b' if device['slot'] == '_a' else 'a'
-        else:
-            device['platform'] = properties['ro.board.platform']
-            device['profile'], warning = mu300_android(device['model'],device['board'],device['platform'],self.package['profile'])
-            if warning: device['model_mismatch'] = warning
+        device['platform'] = properties['ro.board.platform']
+        device['profile'], warning = mu300_android(device['model'],device['board'],device['platform'],self.package['profile'])
+        if warning: device['model_mismatch'] = warning
         # Trial boot uses only the boot signature, boot-chain check and misc.
         # Do not access the root filesystem to detect an installation.
         script = storage_io.inventory_script(self.root, self.kind)
-        if device.get('profile') == 'changxing60':
-            script = self.legacy.storage_script() + script
-        script += '\ncards=""; for p in /sys/class/block/mmcblk*; do k=${p##*/}; case $k in *p[0-9]*|*boot*) continue;; esac; [ "$(cat "$p/device/type" 2>/dev/null)" = SD ] && cards="$cards $k"; done; set -- $cards; if [ "$#" -eq 1 ]; then if [ -b /dev/block/"${1}p1" ]; then echo TF=/dev/block/"${1}p1"; elif [ -b /dev/block/"$1" ]; then echo TF=/dev/block/"$1"; fi; fi; true'
         text = self.adb.shell(script, root=True)
         storage = storage_io.parse_inventory(text)
         encrypted = properties['ro.crypto.state'] == 'encrypted' or properties['ro.crypto.type'] in ('file', 'block') or storage['SOURCE'].startswith(('/dev/block/dm-', '/dev/mapper/'))
         device.update(cid=storage['CID'], storage=storage, encrypted=encrypted,
                       encryption_state=properties['ro.crypto.state'], encryption_type=properties['ro.crypto.type'],
                       existing=bool(storage.get('ROOT')),
-                      tf=storage.get('TF'), userdata_bytes=storage['SIZE']*512, free_bytes=storage['FREE']*1024)
-        # Other modes need only a read-only availability hint for recommendations.
-        # A removable card and its readable capacity are prerequisites only for TF.
-        if method == 'tf' and self.kind != 'e5' and storage.get('TF'):
-            node = storage['TF'].rsplit('/', 1)[-1]
-            device['tf_bytes'] = int(self.adb.shell('cat /sys/class/block/' + node + '/size', root=True).strip())*512
-            disk_node = re.sub(r'p\d+$', '', node)
-            device['tf_identity'] = {'cid': self.adb.shell('cat /sys/class/block/'+disk_node+'/device/cid', root=True).strip(),
-                                     'sectors': device['tf_bytes']//512,
-                                     'start': self.adb.shell('cat /sys/class/block/'+node+'/start 2>/dev/null || echo 0', root=True).strip()}
+                      userdata_bytes=storage['SIZE']*512, free_bytes=storage['FREE']*1024)
         if storage.get('ROOT'):
             node = storage['ROOT']
             storage['ROOT_START'], storage['ROOT_SIZE'] = map(int, self.adb.shell('cat /sys/class/block/'+node+'/start /sys/class/block/'+node+'/size', root=True).split())
         if method != 'boot' and gpt_scan:
             space = self.read_gpt(storage)
             device['gpt'] = {k: v for k, v in space.items() if k not in ('first', 'last')}
-            if method == 'uninstall' and self.kind == 'mu300' and not storage.get('ROOT'):
+            if method == 'uninstall' and not storage.get('ROOT'):
                 from .mu300_region import discover, LAYOUT
                 region = discover(self, device, space)
                 if region:
@@ -386,23 +302,6 @@ class Adapter:
             if method == 'expand':
                 from .expand_space import inspect_space
                 _,device['space'] = inspect_space(self,device,space)
-        if self.kind == 'e5' and method == 'tf':
-            # Reuse the existing internal-vs-removable selection policy.
-            # Do not catch discovery failures: TF must stop on missing/ambiguous cards.
-            disk = self.legacy.device_sd()
-            node = disk.rsplit('/', 1)[-1]
-            if self.adb.shell('test -b '+disk+'p1; echo $?', root=True).strip() == '0':
-                target = disk+'p1'
-            else:
-                parts = self.adb.shell('ls /sys/class/block/'+node+'p* 2>/dev/null; true', root=True).strip()
-                if parts: raise ValueError('TF has partitions but no p1; cannot select the whole card')
-                target = disk
-            device['tf'] = target
-            device['tf_bytes'] = int(self.legacy.device_size(target))
-            device['tf_identity'] = {'cid': self.adb.shell('cat /sys/class/block/'+node+'/device/cid', root=True).strip(),
-                                     'sectors': device['tf_bytes']//512,
-                                     'start': self.adb.shell('cat /sys/class/block/'+target.rsplit('/',1)[-1]+'/start 2>/dev/null || echo 0', root=True).strip()}
-            storage['TF'] = target
         if self.ctx:
             require_approval(self.ctx.record, device)
             self.prepare_transport(device)
@@ -416,7 +315,7 @@ class Adapter:
             return
         # Never interrupt a detached maintenance writer or a post-write boot
         # verification merely to change USB functions on a resumed operation.
-        if record.get('stage') in ('openwrt_boot', 'verify_capacity', 'uninstall_offline', 'expand_offline', 'verify_android'):
+        if record.get('stage') in ('immortalwrt_boot', 'verify_capacity', 'uninstall_offline', 'expand_offline', 'verify_android'):
             return
         if record.get('online_shrink', {}).get('state') in ('started', 'gpt-committed'):
             return
@@ -441,12 +340,11 @@ class Adapter:
         safe = []; signatures = []
         for start, size in space['gaps']:
             candidates = {start}
-            if self.kind == 'mu300':
-                # Match Android.gpt exactly: old MU300 roots may sit at a raw
-                # offset inside a GPT gap, rather than at its first sector.
-                end = max(p['end'] for p in space['parts'])
-                candidates.update(offset for offset in (27762098176//512, (end//4096+1)*4096)
-                                  if start <= offset and offset+4 <= start+size)
+            # Match Android.gpt exactly: old MU300 roots may sit at a raw
+            # offset inside a GPT gap, rather than at its first sector.
+            end = max(p['end'] for p in space['parts'])
+            candidates.update(offset for offset in (27762098176//512, (end//4096+1)*4096)
+                              if start <= offset and offset+4 <= start+size)
             occupied = False
             for offset in sorted(candidates):
                 raw = self.adb.read(f'dd if={disk} bs=512 skip={offset} count=4 2>/dev/null')
@@ -478,7 +376,6 @@ class Adapter:
         atomic_json(destination/'identity.json', device)
         try:
             cohort = ('boot', 'uboot', 'sml', 'teecfg', 'trustos', 'vbmeta')
-            if device.get('profile') == 'changxing60': cohort += ('dtbo', 'vendor_boot')
             for name in ['misc'] + [f'{n}_{slot}' for n in cohort for slot in ('a', 'b')]:
                 self.ctx.boundary()
                 self.adb.backup_partition(name, destination/(name+'.bin'), self.ctx)
@@ -492,7 +389,7 @@ class Adapter:
         record = self.ctx.record
         choices = record['choices']
         method = choices['method']
-        if method not in ('tf', 'part', 'reinstall', 'image', 'boot', 'update') or record['plan'].get('method') != method:
+        if method not in ('part', 'reinstall', 'image', 'boot', 'update') or record['plan'].get('method') != method:
             raise RecoveryRequired('Installation method differs from the saved plan / 安装方式与已保存计划不一致，已停止')
         a = args_for(record, self.ctx.directory)
         if method != 'update':
@@ -502,16 +399,14 @@ class Adapter:
         with debug_output(self.ctx):
             if method == 'update':
                 self.stage('transfer_install')
-                if self.kind == 'e5':
-                    return self.update_e5(a)
-                # Older compatible package entries reject the native hidden
+                # Older compatible package entries reject the hidden
                 # eMMC layout. Use the shared update path for those entries too.
                 return update_mu300(vars(self.legacy), a, self.root)
             self.probe(record['device']['serial'], method)
             if record.get('legacy'):
                 self.stage('recheck')
                 saved = json.loads(Path(record['legacy']).read_text(encoding='utf-8'))
-                if self.kind == 'mu300' and saved.get('state') == 'installed':
+                if saved.get('state') == 'installed':
                     # Host checkpoint follows root, boot and misc verification.
                     # A preparation token no longer occupies the formatted root.
                     # Recheck hardware/geometry, then wait for the installed OS;
@@ -523,9 +418,6 @@ class Adapter:
                             current.get('ROOT_START') != expected['START']+saved['target'] or current.get('ROOT_SIZE') != saved['need']):
                         raise RecoveryRequired('Installed partition differs from saved geometry / 已安装分区与记录不一致')
                     return None
-                if self.kind == 'e5':
-                    a.resume_part = record['legacy']
-                    return self.legacy.part_two_stage('resume', a)
                 a.part = False
                 a.resume = True
                 a.transaction = record['legacy']
@@ -548,93 +440,14 @@ class Adapter:
                     raise RecoveryRequired('Boot changed since review; inspect again / 确认后启动镜像发生变化，请重新检查')
                 repair = (lambda:boot_recovery.repair(self, actual, info)) if info['required'] else None
                 self.stage('prepare')
-                if self.kind == 'mu300':
-                    return self.boot_mu300(a, repair=repair)
-                return self.legacy.boot_openwrt(a, repair=repair)
+                return self.boot_mu300(a, repair=repair)
             # A whole initial run must never be replayed after a write started.
             # Explicit prepared records are the only entry into destructive resume.
-            if any(not name.startswith('backup') for name in record['effects']) and not (self.kind == 'e5' and method == 'tf'):
+            if any(not name.startswith('backup') for name in record['effects']):
                 raise RecoveryRequired('Interrupted installation has no verified resume marker; export backups for recovery / 写入中断且无可验证续装标记，请导出备份进行恢复')
             self.backup(record['device'])
             self.stage('prepare')
-            if self.kind == 'mu300':
-                return self.legacy.install(a, self.root, json.loads((self.root/'desktop/manifest.json').read_text()))
-            if method == 'tf':
-                return self.legacy.install_sd(a)
-            if method == 'image':
-                return self.legacy.install(a)
-            if method == 'reinstall':
-                return self.legacy.part_two_stage('reinstall', a)
-            if record['plan'].get('gap_start') is not None:
-                return self.e5_free(a)
-            return self.legacy.install_part(a)
+            return self.legacy.install(a, self.root, json.loads((self.root/'desktop/manifest.json').read_text()))
 
     def boot_mu300(self,args,*,repair=None):
         return boot_installed_mu300(vars(self.legacy),self.legacy.Android(args),self.root,repair=repair)
-
-    def e5_free(self, args):
-        """Add a GPT entry in verified free space, then use the existing writer.
-
-        Android reboot refreshes block nodes. Only a token is staged outside GPT;
-        the system payload remains on the PC until the existing writer runs.
-        """
-        m, record = self.legacy, self.ctx.record
-        m.android_tools()
-        s, plan = record['device']['storage'], record['plan']
-        space = self.read_gpt(s)
-        first, last = gpt.gpt_add_root(space['first'], space['last'], s['DISK_SIZE'], plan['gap_start'], plan['openwrt_bytes']//512, 'e5root')
-        directory = self.ctx.directory/'legacy-backups/free-space'
-        directory.mkdir(parents=True, exist_ok=True)
-        token = secrets.token_hex(16)
-        raw = 0
-        with gzip.open(self.root/'files/openwrt.ext4.gz', 'rb') as stream:
-            for data in iter(lambda: stream.read(1 << 20), b''):
-                raw += len(data)
-        data = dict(node=s['NODE'], cid=s['CID'], start=s['START'], size=s['SIZE'])
-        state = dict(version=2, phase='awaiting-android', token=token, serial=record['device']['serial'],
-                     model=record['device']['model'], data=data, target=s['SIZE'], need=plan['openwrt_bytes']//512,
-                     android_slot=record['device']['slot'].removeprefix('_'),
-                     linux_slot='b' if record['device']['slot']=='_a' else 'a',
-                     root_start=plan['gap_start'], grow=int(args.grow_fs), raw_size=raw, apn='',
-                     ssid=m.default_hotspot_name(), key=secrets.token_urlsafe(12),
-                     boot_sha=sha(self.root/'files/boot.img'), image_sha=sha(self.root/'files/openwrt.ext4.gz'))
-        path = directory/'transaction.json'
-        atomic_json(path, state)
-        self.saved(path, state)
-        disk = '/dev/block/'+storage_io.disk_node(s['NODE'])
-        for name, content in [('before-first', space['first']), ('before-last', space['last']), ('new-first', first), ('new-last', last),
-                              ('marker', ('E5-PART-PREPARED-V2 '+token+'\n').encode().ljust(s.get('SECTOR_SIZE',512), b'\0'))]:
-            local = directory/(name+'.bin')
-            local.write_bytes(content)
-            m.push(str(local), '/data/local/tmp/gui-'+name, name)
-        front, tail = space['front'], space['tail']
-        def commit():
-            # Compare using files: Android shells need not support process substitution.
-            check = (f'dd if={disk} of=/data/local/tmp/gui-read-first bs=512 count={front}; '
-                     f'dd if={disk} of=/data/local/tmp/gui-read-last bs=512 skip={tail} count={s["DISK_SIZE"]-tail}; '
-                     'cmp -s /data/local/tmp/gui-before-first /data/local/tmp/gui-read-first; '
-                     'cmp -s /data/local/tmp/gui-before-last /data/local/tmp/gui-read-last; ')
-            write = (f'dd if=/data/local/tmp/gui-marker of={disk} bs=512 seek={plan["gap_start"]} conv=notrunc,fsync; '
-                     f'dd if=/data/local/tmp/gui-new-last of={disk} bs=512 seek={tail} conv=notrunc,fsync; '
-                     f'dd if=/data/local/tmp/gui-new-first of={disk} bs=512 conv=notrunc,fsync')
-            m.su_checked('Creating root partition / 创建独立分区', check+write)
-            if self.adb.read(f'dd if={disk} bs=512 count={front} 2>/dev/null') != first or self.adb.read(
-                    f'dd if={disk} bs=512 skip={tail} count={s["DISK_SIZE"]-tail} 2>/dev/null') != last:
-                raise RecoveryRequired('GPT readback differs; do not reboot / GPT 回读不一致，请勿重启')
-        self.action('gpt-free-space', commit)
-        self.reboot()
-        self.adb.call('reboot')
-        raise Pending()
-
-    def update_e5(self, args):
-        helper = load(self.root/'scripts/tools/e5-update.py', '_update')
-        helper.GUI = self
-        helper.input = self.console_input_unavailable
-        raw_size, raw_hash = self.legacy.gz_metadata(str(self.root/'files/openwrt.ext4.gz'))
-        previous = sys.argv
-        try:
-            sys.argv = ['e5-update', '--package', str(self.root), '--host', args.host,
-                        '--raw-size', str(raw_size), '--raw-sha256', raw_hash]
-            return helper.main()
-        finally:
-            sys.argv = previous
