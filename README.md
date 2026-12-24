@@ -84,7 +84,7 @@ python3 installer/build.py
 在 Windows x64 或 Linux x86_64 上原生构建（需要 Python 3.12+、Node 22、Rust 1.90；Linux 另需
 WebKitGTK），产物位于 `installer/artifacts/`（`windows/`、`linux-x64/`）。
 
-本地只验证内核 / rootfs 时可设置 `IMMORTALWRT_GUI_OPTIONAL=1` 跳过安装器产物。
+本地只验证内核 / rootfs 时可设置 `IMMORTALWRT_GUI_OPTIONAL=1` 跳过安装器产物；只构建/携带单个平台的 GUI 时用 `IMMORTALWRT_GUI_PLATFORMS=linux-x64`（默认 Windows + Linux 两个平台）。
 
 ## 安装与更新
 

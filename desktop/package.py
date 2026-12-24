@@ -39,11 +39,21 @@ def sha(path):
 
 
 def attach_gui(stage):
-    """Copy the fingerprinted Windows and Linux GUI builds into the firmware directory."""
+    """Copy the fingerprinted GUI builds into the firmware directory.
+
+    IMMORTALWRT_GUI_PLATFORMS selects the platforms (for example `linux-x64`);
+    the default is both Windows and Linux. A release carries both.
+    """
     package_gui = runpy.run_path(str(TOP/'installer/package_gui.py'))
     sources = package_gui['sources']()
     docs = stage/'docs'; docs.mkdir(exist_ok=True)
+    selected = [p.strip() for p in os.environ.get(
+        'IMMORTALWRT_GUI_PLATFORMS', ','.join(p[0] for p in GUI_PLATFORMS)).split(',') if p.strip()]
+    unknown = sorted(set(selected) - {p[0] for p in GUI_PLATFORMS})
+    if unknown:
+        raise ValueError('Unknown GUI platform: '+', '.join(unknown))
     for platform, variable, directory, record in GUI_PLATFORMS:
+        if platform not in selected: continue
         artifact = Path(os.environ.get(variable, str(TOP/'installer/artifacts'/directory)))
         metadata = artifact/'build.json'
         if not metadata.is_file():
