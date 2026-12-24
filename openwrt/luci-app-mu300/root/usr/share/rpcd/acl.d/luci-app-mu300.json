@@ -1,0 +1,103 @@
+{
+  "luci-app-mu300": {
+    "description": "MU300 控制中心：状态看板、网络锁定、AT 终端与短信",
+    "read": {
+      "ubus": {
+        "mu300rates": [
+          "rates"
+        ],
+        "mu300dash": [
+          "apn_get",
+          "sysinfo",
+          "status",
+          "rates",
+          "cells",
+          "signal",
+          "at_history",
+          "lock_get",
+          "lock_status",
+          "sms_list",
+          "sms_show",
+          "forward_get",
+          "forward_status",
+          "traffic_get",
+          "traffic_policy_get",
+          "wifi_sleep_get",
+          "traffic_export",
+          "usb_get",
+          "usb_net_list",
+          "cpu_get",
+          "cpu_voltage_get",
+          "sim_get",
+          "data_sim_get",
+          "data_sim_status",
+          "sim_radio_get",
+          "sim_radio_status",
+          "v50_sim_get",
+          "ttl_get",
+          "button_get",
+          "sim_pin_get"
+        ],
+        "mu300-charge": [
+          "get"
+        ],
+        "mu300status": [
+          "status",
+          "cells",
+          "sysinfo",
+          "sms_head"
+        ],
+        "mu300.modem": [
+          "signal"
+        ],
+        "unisoc-network-performance": [
+          "get"
+        ],
+        "unisoc-roaming": [
+          "get"
+        ],
+        "unisoc-nfc": [
+          "get"
+        ],
+        "unisoc-battery-history": [
+          "history"
+        ]
+      },
+      "uci": {
+        "unisoc_modem": [
+          "*"
+        ]
+      }
+    },
+    "write": {
+      "ubus": {
+        "uci": [
+          "commit"
+        ],
+        "mu300dash": [
+          "*"
+        ],
+        "mu300-charge": [
+          "configure",
+          "full_once",
+          "pause",
+          "resume"
+        ],
+        "unisoc-network-performance": [
+          "apply"
+        ],
+        "unisoc-roaming": [
+          "set"
+        ],
+        "unisoc-nfc": [
+          "set"
+        ]
+      },
+      "uci": {
+        "unisoc_modem": [
+          "*"
+        ]
+      }
+    }
+  }
+}
